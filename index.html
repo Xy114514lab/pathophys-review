@@ -3,100 +3,87 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>医学核心复习 · 病生 & 微生物 & 药理 & 局解</title>
+  <title>期末核心复习 · 六科全集</title>
   <meta name="theme-color" content="#0d9488" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="医学复习" />
+  <meta name="apple-mobile-web-app-title" content="期末复习" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- 顶部导航栏 -->
+    <!-- 毛玻璃顶栏 -->
     <header class="topbar">
       <div class="topbar-left">
-        <button id="btnSidebarToggle" class="icon-btn mobile-only" aria-label="章节目录" title="章节目录">☰</button>
+        <button id="btnSidebarToggle" class="icon-btn mobile-only" aria-label="目录" title="章节目录">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+        </button>
         <div class="brand" id="btnHome" role="button" tabindex="0">
           <span class="brand-mark" id="brandMark">病</span>
           <div class="brand-text">
             <div class="brand-title" id="brandTitle">病理生理学</div>
-            <div class="brand-sub" id="brandSub">人卫第10版 · 精选母题</div>
           </div>
         </div>
         <div class="subject-switcher" id="subjectSwitcher" role="tablist" aria-label="学科切换"></div>
       </div>
 
-      <div class="topbar-center">
-        <div class="search-box">
-          <input id="searchInput" type="search" placeholder="搜索当前学科题干、考点、解析..." autocomplete="off" />
-          <button id="btnClearSearch" class="search-clear hidden" title="清空">×</button>
-        </div>
-      </div>
-
       <div class="topbar-right">
-        <button id="btnSyncOpen" class="btn btn-outline btn-sm" title="提取或导入学习记忆，跨浏览器同步进度与错题本">记忆同步</button>
-        <button id="btnExamQuick" class="btn btn-primary btn-sm">模拟抽考</button>
-        <button id="btnThemeToggle" class="icon-btn" title="切换深色/浅色模式" aria-label="切换主题">◐</button>
+        <button id="btnSearchOpen" class="search-trigger" title="搜索题目与考点 (Ctrl+K)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-trigger-text">搜索考点</span>
+          <kbd class="kbd">⌘K</kbd>
+        </button>
+        <button id="btnSyncOpen" class="icon-btn" title="跨浏览器记忆同步（提取/导入进度与错题本）" aria-label="记忆同步">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        </button>
+        <button id="btnExamQuick" class="btn btn-primary btn-sm">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          <span>模拟考</span>
+        </button>
+        <button id="btnThemeToggle" class="icon-btn" title="切换深浅色主题" aria-label="切换主题">
+          <svg id="icoSun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg id="icoMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
       </div>
     </header>
 
-    <!-- 移动端常驻学科切换条 -->
-    <div class="mobile-subject-bar" id="mobileSubjectBar" role="tablist" aria-label="移动端学科切换"></div>
+    <!-- 移动端常驻五科切换条 -->
+    <div class="mobile-subject-bar" id="mobileSubjectBar" role="tablist" aria-label="学科切换"></div>
 
     <div class="workspace">
-      <!-- 左侧章节导航 -->
+      <!-- 极简左侧边栏（已移除底部冗余按钮） -->
       <aside id="sidebar" class="sidebar">
-        <div class="sidebar-section mobile-subject-wrap">
-          <div class="sidebar-label">切换学科</div>
-          <div class="subject-switcher-mobile" id="subjectSwitcherMobile"></div>
-        </div>
-
         <div class="sidebar-section">
           <div class="sidebar-label">复习视图</div>
-          <nav class="nav-list" id="globalNav">
-            <button class="nav-item active" data-view="dashboard">
-              <span class="nav-dot"></span>
-              <span class="nav-text">全书总览</span>
-              <span class="nav-badge" id="badgeTotal">0</span>
-            </button>
-            <button class="nav-item" data-view="wrong">
-              <span class="nav-dot dot-danger"></span>
-              <span class="nav-text">错题本</span>
-              <span class="nav-badge badge-danger" id="badgeWrong">0</span>
-            </button>
-            <button class="nav-item" data-view="starred">
-              <span class="nav-dot dot-warn"></span>
-              <span class="nav-text">收藏夹</span>
-              <span class="nav-badge badge-warn" id="badgeStarred">0</span>
-            </button>
-            <button class="nav-item" data-view="a2only">
-              <span class="nav-dot dot-info"></span>
-              <span class="nav-text">A2 病例题专项</span>
-              <span class="nav-badge" id="badgeA2">0</span>
-            </button>
-          </nav>
+          <nav class="nav-list" id="globalNav"></nav>
         </div>
 
         <div class="sidebar-section chapters-section">
           <div class="sidebar-label" id="chapterNavLabel">章节目录</div>
           <nav class="nav-list" id="chapterNav"></nav>
         </div>
-
-        <div class="sidebar-footer">
-          <button id="btnExportProgress" class="btn btn-ghost btn-xs">导出进度</button>
-          <button id="btnImportProgress" class="btn btn-ghost btn-xs">导入</button>
-          <button id="btnResetAll" class="btn btn-ghost btn-xs text-danger">重置</button>
-          <input id="fileImport" type="file" accept=".json" class="hidden" />
-        </div>
       </aside>
 
       <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
 
       <!-- 主内容区 -->
-      <main id="mainContent" class="main-content">
-        <!-- 动态渲染 -->
-      </main>
+      <main id="mainContent" class="main-content"></main>
+    </div>
+  </div>
+
+  <!-- ⌘K 命令搜索弹窗 -->
+  <div id="searchModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="searchModal"></div>
+    <div class="modal-card modal-cmd">
+      <div class="cmd-input-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="cmdSearchInput" type="search" placeholder="搜索当前学科题干、考点、选项或解析..." autocomplete="off" />
+        <button class="icon-btn btn-xs" data-close="searchModal" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="cmdResults" class="cmd-results"></div>
     </div>
   </div>
 
@@ -105,23 +92,24 @@
     <div class="modal-backdrop" data-close="examModal"></div>
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="examModalTitle">全书模拟抽考</h3>
-        <button class="icon-btn" data-close="examModal">×</button>
+        <h3 id="examModalTitle">模拟抽考</h3>
+        <button class="icon-btn" data-close="examModal" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
-        <p class="muted">按章节随机从当前学科精选母题中组卷，交卷后自动生成分章节掌握度诊断。</p>
+        <p class="muted" style="margin-top:0;">按章节随机从当前学科题库组卷，交卷即出分并生成分章节薄弱点诊断。</p>
         <div class="form-group">
           <label>抽题数量</label>
           <div class="segmented" id="examCountSeg">
-            <button type="button" class="seg-btn active" data-val="30">30 题（约15分钟）</button>
-            <button type="button" class="seg-btn" data-val="50">50 题（约25分钟）</button>
+            <button type="button" class="seg-btn active" data-val="30">30 题</button>
+            <button type="button" class="seg-btn" data-val="50">50 题</button>
           </div>
         </div>
         <div class="form-group">
-          <label>题型范围</label>
+          <label>抽题范围</label>
           <div class="segmented" id="examTypeSeg">
-            <button type="button" class="seg-btn active" data-val="ALL">A1 + A2 混合</button>
-            <button type="button" class="seg-btn" data-val="A2">仅 A2 病例分析</button>
+            <button type="button" class="seg-btn active" data-val="ALL">全题型混合</button>
             <button type="button" class="seg-btn" data-val="UNSEEN">优先未做/错题</button>
           </div>
         </div>
@@ -133,13 +121,15 @@
     </div>
   </div>
 
-  <!-- 记忆同步弹窗 -->
+  <!-- 记忆同步弹窗（提取/导入/重置统一收口） -->
   <div id="syncModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close="syncModal"></div>
     <div class="modal-card modal-wide">
       <div class="modal-header">
-        <h3>跨浏览器记忆同步（进度 · 错题本 · 收藏）</h3>
-        <button class="icon-btn" data-close="syncModal">×</button>
+        <h3>跨浏览器记忆同步</h3>
+        <button class="icon-btn" data-close="syncModal" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <div class="sync-summary" id="syncSummary"></div>
@@ -152,11 +142,11 @@
               <button id="btnDownloadJson" class="btn btn-outline btn-sm">下载文件</button>
             </div>
           </div>
-          <p class="muted" style="margin:4px 0 8px;">复制下面的记忆口令码，发到微信/备忘录或另一台设备浏览器里粘贴即可同步全部四科进度与错题本。</p>
-          <textarea id="syncExportText" class="sync-textarea" rows="3" readonly placeholder="点击上方「一键提取并复制」生成记忆口令码..."></textarea>
+          <p class="muted" style="margin:4px 0 8px;">复制记忆口令码到另一台设备或浏览器粘贴，即可无缝同步全部五科进度、错题本与收藏。</p>
+          <textarea id="syncExportText" class="sync-textarea" rows="3" readonly></textarea>
         </div>
 
-        <div class="sync-block" style="margin-top:14px;">
+        <div class="sync-block" style="margin-top:12px;">
           <div class="sync-block-head">
             <strong>2. 一键导入其他浏览器记忆</strong>
             <div class="segmented" id="syncModeSeg">
@@ -164,12 +154,18 @@
               <button type="button" class="seg-btn" data-val="replace">完全覆盖</button>
             </div>
           </div>
-          <textarea id="syncImportText" class="sync-textarea" rows="3" placeholder="在此粘贴 MED1:... 记忆口令码，或 JSON 备份内容..."></textarea>
+          <textarea id="syncImportText" class="sync-textarea" rows="3" placeholder="粘贴 MED1:... 口令码，或 JSON 备份文本..."></textarea>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px;">
-            <button id="btnImportFromFile" class="btn btn-ghost btn-sm">从 JSON 文件导入</button>
+            <button id="btnImportFromFile" class="btn btn-ghost btn-sm">选择 JSON 文件</button>
             <button id="btnApplyImport" class="btn btn-primary btn-sm">一键导入记忆</button>
           </div>
         </div>
+
+        <div class="sync-danger-row">
+          <span class="muted">需要重新开始当前学科？</span>
+          <button id="btnResetSubject" class="btn btn-ghost btn-xs text-danger">清空当前学科记录</button>
+        </div>
+        <input id="fileImport" type="file" accept=".json" class="hidden" />
       </div>
     </div>
   </div>

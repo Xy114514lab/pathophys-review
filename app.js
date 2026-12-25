@@ -5,9 +5,7 @@
   const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
   const RAW = window.PATHOPHYS_DATA || { subjects: [] };
-  const SUBJECTS = Array.isArray(RAW.subjects) && RAW.subjects.length
-    ? RAW.subjects
-    : [{ id: 'pathophys', name: '病理生理学', shortName: '病生', mark: '病', subtitle: '人卫第10版 · A1/A2 经典母题', chapters: RAW.chapters || [] }];
+  const SUBJECTS = Array.isArray(RAW.subjects) && RAW.subjects.length ? RAW.subjects : [];
 
   const SUBJECT_MAP = {};
   SUBJECTS.forEach((subj) => {
@@ -30,15 +28,15 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw);
+        const p = JSON.parse(raw);
         return {
-          answers: parsed.answers || {},
-          starred: parsed.starred || {},
-          theme: parsed.theme || 'light',
-          lastSubject: parsed.lastSubject || SUBJECTS[0].id,
-          lastChapterBySubj: parsed.lastChapterBySubj || (parsed.lastChapter ? { pathophys: parsed.lastChapter } : {}),
-          studyMode: parsed.studyMode || 'quiz',
-          autoNext: !!parsed.autoNext,
+          answers: p.answers || {},
+          starred: p.starred || {},
+          theme: p.theme || 'light',
+          lastSubject: p.lastSubject || (SUBJECTS[0] && SUBJECTS[0].id) || 'pathophys',
+          lastChapterBySubj: p.lastChapterBySubj || (p.lastChapter ? { pathophys: p.lastChapter } : {}),
+          studyMode: p.studyMode || 'quiz',
+          autoNext: !!p.autoNext,
         };
       }
     } catch {}
@@ -46,7 +44,7 @@
       answers: {},
       starred: {},
       theme: 'light',
-      lastSubject: SUBJECTS[0].id,
+      lastSubject: (SUBJECTS[0] && SUBJECTS[0].id) || 'pathophys',
       lastChapterBySubj: {},
       studyMode: 'quiz',
       autoNext: false,
@@ -54,22 +52,20 @@
   }
 
   let progress = loadProgress();
-  if (!SUBJECT_MAP[progress.lastSubject]) progress.lastSubject = SUBJECTS[0].id;
+  if (!SUBJECT_MAP[progress.lastSubject] && SUBJECTS[0]) progress.lastSubject = SUBJECTS[0].id;
 
   function saveProgress() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-    } catch {}
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)); } catch {}
   }
 
   const state = {
     subjectId: progress.lastSubject,
-    view: 'dashboard', // dashboard | chapter | wrong | starred | a2only | search | exam
+    view: 'dashboard', // dashboard | chapter | wrong | starred | a2only | multionly | judgeonly | exam
     chapterId: null,
     filterType: 'ALL',
     currentIdx: 0,
     showKeyPoints: true,
-    searchQuery: '',
+    multiDraft: new Set(),
     exam: null,
   };
 
@@ -77,13 +73,11 @@
     return SUBJECT_MAP[state.subjectId] || SUBJECTS[0];
   }
 
-  // DOM refs
   const mainEl = document.getElementById('mainContent');
+  const globalNavEl = document.getElementById('globalNav');
   const chapterNavEl = document.getElementById('chapterNav');
   const sidebarEl = document.getElementById('sidebar');
   const backdropEl = document.getElementById('sidebarBackdrop');
-  const searchInput = document.getElementById('searchInput');
-  const clearSearchBtn = document.getElementById('btnClearSearch');
   const toastEl = document.getElementById('toast');
 
   let toastTimer = null;
@@ -95,8 +89,11 @@
   }
 
   function applyTheme() {
-    document.documentElement.setAttribute('data-theme', progress.theme === 'dark' ? 'dark' : 'light');
+    const isDark = progress.theme === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
     document.documentElement.setAttribute('data-subject', state.subjectId);
+    document.getElementById('icoSun')?.classList.toggle('hidden', !isDark);
+    document.getElementById('icoMoon')?.classList.toggle('hidden', isDark);
   }
 
   function esc(str) {
@@ -107,54 +104,46 @@
       .replace(/"/g, '&quot;');
   }
 
+  function normAns(a) {
+    return String(a || '').toUpperCase().split('').filter((c) => LETTERS.includes(c)).sort().join('');
+  }
+
+  function isAnswerCorrect(q, choice) {
+    return normAns(choice) === normAns(q.answer);
+  }
+
   function getStats(questions) {
-    let done = 0;
-    let correct = 0;
-    let wrong = 0;
+    let done = 0, correct = 0, wrong = 0;
     questions.forEach((q) => {
       const rec = progress.answers[q.id];
-      if (rec) {
+      if (rec && rec.choice) {
         done++;
-        if (rec.choice === q.answer) correct++;
+        if (isAnswerCorrect(q, rec.choice)) correct++;
         else wrong++;
       }
     });
-    const acc = done ? Math.round((correct / done) * 100) : 0;
-    return { total: questions.length, done, correct, wrong, acc };
+    return { total: questions.length, done, correct, wrong, acc: done ? Math.round((correct / done) * 100) : 0 };
   }
 
-  function getWrongQuestions(subj = curSubj()) {
-    return subj._allQuestions.filter((q) => {
-      const rec = progress.answers[q.id];
-      return rec && rec.choice !== q.answer;
-    });
-  }
-
-  function getStarredQuestions(subj = curSubj()) {
-    return subj._allQuestions.filter((q) => !!progress.starred[q.id]);
-  }
-
-  function getA2Questions(subj = curSubj()) {
-    return subj._allQuestions.filter((q) => q.type === 'A2');
-  }
+  const getWrong = (s = curSubj()) => s._allQuestions.filter((q) => progress.answers[q.id] && !isAnswerCorrect(q, progress.answers[q.id].choice));
+  const getStarred = (s = curSubj()) => s._allQuestions.filter((q) => !!progress.starred[q.id]);
+  const getByType = (t, s = curSubj()) => s._allQuestions.filter((q) => q.type === t);
 
   function getCurrentList() {
     const subj = curSubj();
     let list = [];
-    if (state.view === 'chapter' && subj._chapterMap[state.chapterId]) {
-      list = subj._chapterMap[state.chapterId].questions || [];
-    } else if (state.view === 'wrong') {
-      list = getWrongQuestions(subj);
-    } else if (state.view === 'starred') {
-      list = getStarredQuestions(subj);
-    } else if (state.view === 'a2only') {
-      list = getA2Questions(subj);
-    }
+    if (state.view === 'chapter' && subj._chapterMap[state.chapterId]) list = subj._chapterMap[state.chapterId].questions || [];
+    else if (state.view === 'wrong') list = getWrong(subj);
+    else if (state.view === 'starred') list = getStarred(subj);
+    else if (state.view === 'a2only') list = getByType('A2', subj);
+    else if (state.view === 'multionly') list = getByType('MULTI', subj);
+    else if (state.view === 'judgeonly') list = getByType('JUDGE', subj);
+
     if (state.view === 'chapter') {
-      if (state.filterType === 'A1') list = list.filter((q) => q.type === 'A1');
+      if (state.filterType === 'A1') list = list.filter((q) => q.type === 'A1' || q.type === 'SINGLE');
       else if (state.filterType === 'A2') list = list.filter((q) => q.type === 'A2');
       else if (state.filterType === 'UNDONE') list = list.filter((q) => !progress.answers[q.id]);
-      else if (state.filterType === 'WRONG') list = list.filter((q) => progress.answers[q.id] && progress.answers[q.id].choice !== q.answer);
+      else if (state.filterType === 'WRONG') list = list.filter((q) => progress.answers[q.id] && !isAnswerCorrect(q, progress.answers[q.id].choice));
     }
     return list;
   }
@@ -172,33 +161,27 @@
     state.view = 'dashboard';
     state.chapterId = null;
     state.currentIdx = 0;
-    state.searchQuery = '';
-    searchInput.value = '';
-    clearSearchBtn.classList.add('hidden');
+    state.multiDraft.clear();
     progress.lastSubject = subjId;
     saveProgress();
     applyTheme();
-    render();
+    render(true);
     closeMobileSidebar();
-    showToast(`已切换至：${curSubj().name}`);
+    showToast(`已切换：${curSubj().name}`);
   }
 
   function renderSubjectSwitchers() {
     const subj = curSubj();
     document.getElementById('brandMark').textContent = subj.mark || '医';
     document.getElementById('brandTitle').textContent = subj.name;
-    document.getElementById('brandSub').textContent = subj.subtitle || '';
-    document.getElementById('chapterNavLabel').textContent = `${subj.chapters.length} 章精选目录`;
+    document.getElementById('chapterNavLabel').textContent = `${subj.chapters.length} 章目录`;
     document.getElementById('examModalTitle').textContent = `${subj.name} · 模拟抽考`;
 
     const html = SUBJECTS.map(
-      (s) => `<button class="subj-pill ${s.id === state.subjectId ? 'active' : ''}" data-subj="${esc(s.id)}">${esc(s.name)}</button>`
+      (s) => `<button class="subj-pill ${s.id === state.subjectId ? 'active' : ''}" data-subj="${esc(s.id)}">${esc(s.shortName || s.name)}</button>`
     ).join('');
 
-    const sw = document.getElementById('subjectSwitcher');
-    const swm = document.getElementById('subjectSwitcherMobile');
-    const msb = document.getElementById('mobileSubjectBar');
-    [sw, swm, msb].forEach((el) => {
+    [document.getElementById('subjectSwitcher'), document.getElementById('mobileSubjectBar')].forEach((el) => {
       if (!el) return;
       el.innerHTML = html;
       el.querySelectorAll('.subj-pill').forEach((b) => b.addEventListener('click', () => switchSubject(b.dataset.subj)));
@@ -209,13 +192,37 @@
     const subj = curSubj();
     renderSubjectSwitchers();
 
-    document.getElementById('badgeTotal').textContent = subj._allQuestions.length;
-    document.getElementById('badgeWrong').textContent = getWrongQuestions(subj).length;
-    document.getElementById('badgeStarred').textContent = getStarredQuestions(subj).length;
-    document.getElementById('badgeA2').textContent = getA2Questions(subj).length;
+    const a2Cnt = getByType('A2', subj).length;
+    const multiCnt = getByType('MULTI', subj).length;
+    const judgeCnt = getByType('JUDGE', subj).length;
 
-    document.querySelectorAll('#globalNav .nav-item').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.view === state.view);
+    const navItems = [
+      { v: 'dashboard', label: '全书总览', dot: '', badge: subj._allQuestions.length, bcls: '' },
+      { v: 'wrong', label: '错题本', dot: 'dot-danger', badge: getWrong(subj).length, bcls: 'badge-danger' },
+      { v: 'starred', label: '收藏夹', dot: 'dot-warn', badge: getStarred(subj).length, bcls: 'badge-warn' },
+    ];
+    if (a2Cnt > 0) navItems.push({ v: 'a2only', label: 'A2 病例专项', dot: 'dot-info', badge: a2Cnt, bcls: '' });
+    if (multiCnt > 0) navItems.push({ v: 'multionly', label: '多选题专项', dot: 'dot-warn', badge: multiCnt, bcls: '' });
+    if (judgeCnt > 0) navItems.push({ v: 'judgeonly', label: '判断题速刷', dot: 'dot-info', badge: judgeCnt, bcls: '' });
+
+    globalNavEl.innerHTML = navItems
+      .map(
+        (it) => `
+      <button class="nav-item ${state.view === it.v ? 'active' : ''}" data-view="${it.v}">
+        <span class="nav-dot ${it.dot}"></span>
+        <span class="nav-text">${it.label}</span>
+        <span class="nav-badge ${it.bcls}">${it.badge}</span>
+      </button>`
+      )
+      .join('');
+
+    globalNavEl.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = btn.dataset.view;
+        if (v === 'dashboard') { state.view = 'dashboard'; render(true); }
+        else openCollection(v);
+        closeMobileSidebar();
+      });
     });
 
     chapterNavEl.innerHTML = subj.chapters
@@ -246,9 +253,10 @@
     state.chapterId = chId;
     state.filterType = filterType;
     state.currentIdx = idx;
+    state.multiDraft.clear();
     progress.lastChapterBySubj[state.subjectId] = chId;
     saveProgress();
-    render();
+    render(true);
   }
 
   function openCollection(viewName) {
@@ -256,75 +264,65 @@
     state.exam = null;
     state.view = viewName;
     state.currentIdx = 0;
-    render();
+    state.multiDraft.clear();
+    render(true);
   }
 
   function renderDashboard() {
     const subj = curSubj();
     const st = getStats(subj._allQuestions);
     const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
-    const a1Count = subj._allQuestions.filter((q) => q.type === 'A1').length;
-    const a2Count = subj._allQuestions.length - a1Count;
     const lastChId = progress.lastChapterBySubj[subj.id];
     const resumeCh = lastChId && subj._chapterMap[lastChId] ? subj._chapterMap[lastChId] : subj.chapters[0];
-
-    const otherSubj = SUBJECTS.find((s) => s.id !== subj.id);
 
     mainEl.innerHTML = `
       <section class="hero-card">
         <div class="hero-top">
           <div>
-            <h1 class="hero-title">${esc(subj.name)} · 考前精选复习库</h1>
-            <p class="hero-sub">全书 ${subj.chapters.length} 章精选母题，含 A1 概念题（${a1Count}题）+ A2 病例题（${a2Count}题），逐题医学核校并附核心考点解析。</p>
+            <h1 class="hero-title">${esc(subj.name)}</h1>
+            <p class="hero-sub">${esc(subj.subtitle || '')} · 共 ${subj.chapters.length} 章 ${st.total} 题</p>
           </div>
           <div class="hero-actions">
-            ${resumeCh ? `<button class="btn btn-primary" id="btnResume">继续学习：第${resumeCh.num}章</button>` : ''}
-            <button class="btn btn-outline" id="btnDashRecite">背题速览模式</button>
-            <button class="btn btn-outline" id="btnDashExam">模拟抽考</button>
-            ${otherSubj ? `<button class="btn btn-outline" id="btnSwitchOther">切换：${esc(otherSubj.name)}</button>` : ''}
+            ${resumeCh ? `<button class="btn btn-primary" id="btnResume">继续：第${resumeCh.num}章</button>` : ''}
+            <button class="btn btn-outline" id="btnDashRecite">背题速览</button>
           </div>
         </div>
         <div class="stats-grid">
           <div class="stat-box">
             <div class="stat-val">${st.done} <span class="muted">/ ${st.total}</span></div>
-            <div class="stat-label">已刷母题进度（${pct}%）</div>
+            <div class="stat-label">已刷进度 · ${pct}%</div>
           </div>
           <div class="stat-box">
             <div class="stat-val" style="color:var(--success)">${st.acc}%</div>
-            <div class="stat-label">当前正确率（对 ${st.correct} 题）</div>
+            <div class="stat-label">正确率（对 ${st.correct} 题）</div>
           </div>
           <div class="stat-box">
             <div class="stat-val" style="color:var(--danger)">${st.wrong}</div>
             <div class="stat-label">待消灭错题</div>
           </div>
           <div class="stat-box">
-            <div class="stat-val" style="color:var(--warn)">${getStarredQuestions(subj).length}</div>
-            <div class="stat-label">重点收藏题</div>
+            <div class="stat-val" style="color:var(--warn)">${getStarred(subj).length}</div>
+            <div class="stat-label">重点收藏</div>
           </div>
         </div>
         <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
       </section>
 
       <div class="section-head">
-        <h2>${esc(subj.name)} · 全书 ${subj.chapters.length} 章入口</h2>
-        <span class="muted">点击章节立即刷题 · 每章均含高频考点速记卡</span>
+        <h2>全书 ${subj.chapters.length} 章精选</h2>
+        <span class="muted">每章附高频考点速记卡</span>
       </div>
 
-      <section class="chapters-grid">
+      <section class="chapters-grid" id="chaptersGrid">
         ${subj.chapters
           .map((ch) => {
             const cst = getStats(ch.questions);
             const cpct = cst.total ? Math.round((cst.done / cst.total) * 100) : 0;
-            const ca1 = ch.questions.filter((q) => q.type === 'A1').length;
-            const ca2 = ch.questions.length - ca1;
             return `
               <article class="chapter-card" data-ch="${esc(ch.id)}">
                 <div class="ch-card-head">
                   <span class="ch-num-pill">第 ${ch.num} 章</span>
-                  <div class="ch-meta-pills">
-                    <span>A1: ${ca1}</span>
-                    ${ca2 > 0 ? `<span>A2: ${ca2}</span>` : ''}
-                  </div>
+                  <div class="ch-meta-pills"><span>${cst.total} 题</span></div>
                 </div>
                 <div>
                   <div class="ch-card-title">${esc(ch.title)}</div>
@@ -332,7 +330,7 @@
                 </div>
                 <div class="progress-bar"><div class="progress-fill" style="width:${cpct}%"></div></div>
                 <div class="ch-card-foot">
-                  <span>已刷 ${cst.done}/${cst.total} 题</span>
+                  <span>已刷 ${cst.done}/${cst.total}</span>
                   <span>${cst.done ? `正确率 ${cst.acc}%` : '未开始'}</span>
                 </div>
               </article>`;
@@ -341,25 +339,32 @@
       </section>
     `;
 
-    document.getElementById('btnResume')?.addEventListener('click', () => {
-      if (resumeCh) openChapter(resumeCh.id);
-    });
+    document.getElementById('btnResume')?.addEventListener('click', () => { if (resumeCh) openChapter(resumeCh.id); });
     document.getElementById('btnDashRecite')?.addEventListener('click', () => {
       progress.studyMode = 'recite';
       saveProgress();
       if (resumeCh) openChapter(resumeCh.id);
     });
-    document.getElementById('btnDashExam')?.addEventListener('click', openExamModal);
-    document.getElementById('btnSwitchOther')?.addEventListener('click', () => {
-      if (otherSubj) switchSubject(otherSubj.id);
-    });
 
     mainEl.querySelectorAll('.chapter-card').forEach((card) => {
       card.addEventListener('click', () => openChapter(card.dataset.ch));
+      card.addEventListener('pointermove', (e) => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+        card.style.setProperty('--my', `${e.clientY - r.top}px`);
+      });
     });
   }
 
-  function renderQuizView() {
+  function typeLabel(t) {
+    if (t === 'A2') return { text: 'A2 病例', cls: 'badge-a2' };
+    if (t === 'MULTI') return { text: '多选题', cls: 'badge-multi' };
+    if (t === 'JUDGE') return { text: '判断题', cls: 'badge-a2' };
+    if (t === 'SINGLE') return { text: '单选题', cls: 'badge-a1' };
+    return { text: 'A1 单选', cls: 'badge-a1' };
+  }
+
+  function renderQuizView(animateSlide = false) {
     const subj = curSubj();
     const list = getCurrentList();
     const isChapter = state.view === 'chapter';
@@ -369,13 +374,17 @@
       chapter: ch ? `第 ${ch.num} 章 · ${ch.title}` : '',
       wrong: `${subj.name} · 错题本`,
       starred: `${subj.name} · 收藏夹`,
-      a2only: `${subj.name} · A2 临床病例专项`,
+      a2only: `${subj.name} · A2 病例专项`,
+      multionly: `${subj.name} · 多选题专项`,
+      judgeonly: `${subj.name} · 判断题速刷`,
     };
     const subMap = {
       chapter: ch ? ch.subtitle : '',
-      wrong: '答错的题目会自动归入此处，重做答对后将自动移出',
-      starred: '考前最后 10 分钟必看重点题',
-      a2only: `精选 ${subj.name} 全书高频临床病例题`,
+      wrong: '重做答对后自动移出错题本',
+      starred: '考前重点复习收藏',
+      a2only: '临床病例分析精选',
+      multionly: '多选/漏选/错选均不得分，勾选后确认提交',
+      judgeonly: '高频是非辨析速刷',
     };
 
     if (state.currentIdx >= list.length) state.currentIdx = Math.max(0, list.length - 1);
@@ -386,29 +395,21 @@
         ? `
       <section class="keypoints-card">
         <button class="keypoints-toggle" id="btnToggleKP">
-          <span>本章高频考点速记（${ch.keyPoints.length} 条）</span>
-          <span>${state.showKeyPoints ? '收起 ▲' : '展开 ▼'}</span>
+          <span>高频考点速记（${ch.keyPoints.length} 条）</span>
+          <span class="muted">${state.showKeyPoints ? '收起' : '展开'}</span>
         </button>
         <div class="keypoints-grid ${state.showKeyPoints ? '' : 'hidden'}">
-          ${ch.keyPoints
-            .map(
-              (kp) => `
-            <div class="kp-item">
-              <div class="kp-title">${esc(kp.title)}</div>
-              <div class="kp-detail">${esc(kp.detail)}</div>
-            </div>`
-            )
-            .join('')}
+          ${ch.keyPoints.map((kp) => `<div class="kp-item"><div class="kp-title">${esc(kp.title)}</div><div class="kp-detail">${esc(kp.detail)}</div></div>`).join('')}
         </div>
       </section>`
         : '';
 
+    const hasA2InCh = isChapter && ch && ch.questions.some((x) => x.type === 'A2');
     const filterHtml = isChapter
       ? `
       <div class="segmented" id="filterSeg">
         <button class="seg-btn ${state.filterType === 'ALL' ? 'active' : ''}" data-f="ALL">全部</button>
-        <button class="seg-btn ${state.filterType === 'A1' ? 'active' : ''}" data-f="A1">A1</button>
-        <button class="seg-btn ${state.filterType === 'A2' ? 'active' : ''}" data-f="A2">A2病例</button>
+        ${hasA2InCh ? `<button class="seg-btn ${state.filterType === 'A2' ? 'active' : ''}" data-f="A2">A2病例</button>` : ''}
         <button class="seg-btn ${state.filterType === 'UNDONE' ? 'active' : ''}" data-f="UNDONE">未做</button>
         <button class="seg-btn ${state.filterType === 'WRONG' ? 'active' : ''}" data-f="WRONG">错题</button>
       </div>`
@@ -418,32 +419,48 @@
     if (!q) {
       bodyHtml = `
         <div class="empty-state">
-          <h3>当前筛选下没有题目</h3>
-          <p class="muted">${state.view === 'wrong' ? '太棒了！错题本已经清空。' : '切换上方筛选条件或去其他章节看看吧。'}</p>
-          <button class="btn btn-primary" id="btnBackDash">返回全书总览</button>
+          <h3 style="margin-top:0;">当前筛选下暂无题目</h3>
+          <p class="muted">${state.view === 'wrong' ? '错题本已清空，状态极佳！' : '切换上方筛选条件或选择其他章节。'}</p>
+          <button class="btn btn-primary" id="btnBackDash">返回总览</button>
         </div>`;
     } else {
       const rec = progress.answers[q.id];
       const isRecite = progress.studyMode === 'recite';
       const revealed = isRecite || !!rec;
-      const isCorrect = rec ? rec.choice === q.answer : false;
+      const isCorrect = rec ? isAnswerCorrect(q, rec.choice) : false;
       const isStar = !!progress.starred[q.id];
+      const isMulti = q.type === 'MULTI';
+      const isJudge = q.type === 'JUDGE';
+      const ansSet = new Set(normAns(q.answer).split(''));
+      const userSet = new Set(normAns(rec ? rec.choice : '').split(''));
+      const tl = typeLabel(q.type);
 
       const optionsHtml = q.options
         .map((opt, i) => {
           const letter = LETTERS[i];
-          let cls = 'option-btn';
+          let cls = 'option-btn' + (isMulti ? ' multi-opt' : '');
           if (revealed) {
-            if (letter === q.answer) cls += ' correct';
-            else if (rec && rec.choice === letter) cls += ' wrong';
+            if (ansSet.has(letter)) cls += ' correct';
+            else if (userSet.has(letter)) cls += ' wrong';
+          } else if (isMulti && state.multiDraft.has(letter)) {
+            cls += ' selected';
           }
+          const keyDisp = isJudge ? (letter === 'A' ? '✓' : '✕') : letter;
           return `
             <button class="${cls}" data-letter="${letter}" ${revealed && !isRecite ? 'disabled' : ''}>
-              <span class="option-key">${letter}</span>
+              <span class="option-key">${keyDisp}</span>
               <span>${esc(opt)}</span>
             </button>`;
         })
         .join('');
+
+      const multiBtnHtml =
+        isMulti && !revealed
+          ? `<div class="multi-submit-bar"><button class="btn btn-primary" id="btnSubmitMulti" ${state.multiDraft.size === 0 ? 'disabled' : ''}>确认提交（已选 ${[...state.multiDraft].sort().join('') || '0'}）</button></div>`
+          : '';
+
+      const ansDisp = isJudge ? (q.answer === 'A' ? '正确' : '错误') : q.answer;
+      const userDisp = rec ? (isJudge ? (rec.choice === 'A' ? '正确' : '错误') : rec.choice) : '';
 
       const expHtml = revealed
         ? `
@@ -451,12 +468,12 @@
           <div class="exp-head">
             <span>${
               isRecite
-                ? `正确答案：${q.answer}`
+                ? `参考答案：${ansDisp}`
                 : isCorrect
-                ? `回答正确！答案：${q.answer}`
-                : `回答错误 · 你选了 ${rec.choice}，正确答案：${q.answer}`
+                ? `回答正确 · 答案：${ansDisp}`
+                : `回答错误 · 你选了 ${userDisp}，正确答案：${ansDisp}`
             }</span>
-            ${rec && !isRecite ? `<button class="btn btn-ghost btn-xs" id="btnRedoOne">重做本题</button>` : ''}
+            ${rec && !isRecite ? `<button class="btn btn-ghost btn-xs" id="btnRedoOne">重做</button>` : ''}
           </div>
           <div class="exp-body">${esc(q.explanation || '暂无解析')}</div>
         </div>`
@@ -467,7 +484,7 @@
           const r = progress.answers[item.id];
           let cls = 'sheet-num';
           if (idx === state.currentIdx) cls += ' current';
-          if (r) cls += r.choice === item.answer ? ' done-ok' : ' done-err';
+          if (r) cls += isAnswerCorrect(item, r.choice) ? ' done-ok' : ' done-err';
           return `<button class="${cls}" data-idx="${idx}">${idx + 1}</button>`;
         })
         .join('');
@@ -477,32 +494,36 @@
 
       bodyHtml = `
         <div class="quiz-layout">
-          <article class="question-card" id="questionCard">
+          <article class="question-card ${animateSlide ? 'anim-slide' : ''}" id="questionCard">
             <div class="q-top-bar"><div class="q-top-bar-fill" style="width:${pctBar}%"></div></div>
             <div class="q-meta">
               <div class="q-badges">
-                <span class="badge ${q.type === 'A2' ? 'badge-a2' : 'badge-a1'}">${q.type}型题</span>
-                <span class="badge badge-tag">${esc(q.tag || '高频考点')}</span>
-                ${!isChapter ? `<span class="badge badge-tag">第${q._chapterNum}章 · ${esc(q._chapterTitle)}</span>` : ''}
-                ${q.corrected ? `<span class="badge badge-fix" title="原题库答案存在错误，已按人卫第10版教材修正">已医学勘误</span>` : ''}
+                <span class="badge ${tl.cls}">${tl.text}</span>
+                <span class="badge badge-tag">${esc(q.tag || '核心考点')}</span>
+                ${!isChapter ? `<span class="badge badge-tag">第${q._chapterNum}章</span>` : ''}
+                ${q.corrected ? `<span class="badge badge-fix">已医学勘误</span>` : ''}
               </div>
               <div style="display:flex;align-items:center;gap:8px;">
                 <span class="muted">${state.currentIdx + 1} / ${list.length}</span>
-                <button class="btn btn-ghost btn-sm" id="btnStar" title="收藏题目 (S)">${isStar ? '★ 已收藏' : '☆ 收藏'}</button>
+                <button class="btn btn-ghost btn-sm" id="btnStar" title="收藏 (S)">
+                  <svg class="btn-ico" viewBox="0 0 24 24" fill="${isStar ? 'var(--warn)' : 'none'}" stroke="${isStar ? 'var(--warn)' : 'currentColor'}" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                  <span>${isStar ? '已收藏' : '收藏'}</span>
+                </button>
               </div>
             </div>
 
             <div class="q-stem">${esc(q.stem)}</div>
-            <div class="options-list" id="optionsList">${optionsHtml}</div>
+            <div class="options-list ${isJudge ? 'judge-grid' : ''}" id="optionsList">${optionsHtml}</div>
+            ${multiBtnHtml}
             ${expHtml}
 
             <div class="q-footer">
-              <button class="btn btn-outline" id="btnPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>← 上一题</button>
+              <button class="btn btn-outline" id="btnPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>上一题</button>
               <span class="shortcut-hint">A-E / 1-5 选答 · ←/→ 切题 · 手机左右滑切题</span>
               ${
                 state.currentIdx >= list.length - 1 && nextCh
-                  ? `<button class="btn btn-primary" id="btnNextChapter">下一章：第${nextCh.num}章 →</button>`
-                  : `<button class="btn btn-primary" id="btnNext" ${state.currentIdx >= list.length - 1 ? 'disabled' : ''}>下一题 →</button>`
+                  ? `<button class="btn btn-primary" id="btnNextChapter">下一章 →</button>`
+                  : `<button class="btn btn-primary" id="btnNext" ${state.currentIdx >= list.length - 1 ? 'disabled' : ''}>下一题</button>`
               }
             </div>
           </article>
@@ -525,10 +546,10 @@
         </div>
         <div class="toolbar-controls">
           ${filterHtml}
-          <button class="toggle-chip ${progress.autoNext ? 'on' : ''}" id="btnAutoNext" title="答对后自动滑入下一题">答对自动切题：${progress.autoNext ? '开' : '关'}</button>
+          <button class="toggle-chip ${progress.autoNext ? 'on' : ''}" id="btnAutoNext">答对自动切题：${progress.autoNext ? '开' : '关'}</button>
           <div class="segmented" id="modeSeg">
-            <button class="seg-btn ${progress.studyMode === 'quiz' ? 'active' : ''}" data-m="quiz">刷题模式</button>
-            <button class="seg-btn ${progress.studyMode === 'recite' ? 'active' : ''}" data-m="recite">背题模式</button>
+            <button class="seg-btn ${progress.studyMode === 'quiz' ? 'active' : ''}" data-m="quiz">刷题</button>
+            <button class="seg-btn ${progress.studyMode === 'recite' ? 'active' : ''}" data-m="recite">背题</button>
           </div>
         </div>
       </div>
@@ -536,119 +557,100 @@
       ${bodyHtml}
     `;
 
-    document.getElementById('btnToggleKP')?.addEventListener('click', () => {
-      state.showKeyPoints = !state.showKeyPoints;
-      renderQuizView();
-    });
-
-    document.querySelectorAll('#filterSeg .seg-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.filterType = b.dataset.f;
-        state.currentIdx = 0;
-        renderQuizView();
-      });
-    });
-
-    document.getElementById('btnAutoNext')?.addEventListener('click', () => {
-      progress.autoNext = !progress.autoNext;
-      saveProgress();
-      renderQuizView();
-      showToast(progress.autoNext ? '已开启：答对自动切换下一题' : '已关闭自动切题');
-    });
-
-    document.querySelectorAll('#modeSeg .seg-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        progress.studyMode = b.dataset.m;
-        saveProgress();
-        renderQuizView();
-      });
-    });
-
-    document.getElementById('btnBackDash')?.addEventListener('click', () => {
-      state.view = 'dashboard';
-      render();
-    });
+    document.getElementById('btnToggleKP')?.addEventListener('click', () => { state.showKeyPoints = !state.showKeyPoints; renderQuizView(false); });
+    document.querySelectorAll('#filterSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { state.filterType = b.dataset.f; state.currentIdx = 0; state.multiDraft.clear(); renderQuizView(true); }));
+    document.getElementById('btnAutoNext')?.addEventListener('click', () => { progress.autoNext = !progress.autoNext; saveProgress(); renderQuizView(false); showToast(progress.autoNext ? '已开启：答对自动下一题' : '已关闭自动切题'); });
+    document.querySelectorAll('#modeSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { progress.studyMode = b.dataset.m; saveProgress(); renderQuizView(false); }));
+    document.getElementById('btnBackDash')?.addEventListener('click', () => { state.view = 'dashboard'; render(true); });
 
     if (q) {
       document.querySelectorAll('#optionsList .option-btn').forEach((btn) => {
         btn.addEventListener('click', () => handleSelectOption(q, btn.dataset.letter));
       });
+      document.getElementById('btnSubmitMulti')?.addEventListener('click', () => submitMultiAnswer(q));
       document.getElementById('btnStar')?.addEventListener('click', () => toggleStar(q.id));
       document.getElementById('btnRedoOne')?.addEventListener('click', () => {
         delete progress.answers[q.id];
+        state.multiDraft.clear();
         saveProgress();
         updateSidebar();
-        renderQuizView();
+        renderQuizView(false);
       });
-      document.getElementById('btnPrev')?.addEventListener('click', () => {
-        if (state.currentIdx > 0) {
-          state.currentIdx--;
-          renderQuizView();
-        }
-      });
-      document.getElementById('btnNext')?.addEventListener('click', () => {
-        if (state.currentIdx < list.length - 1) {
-          state.currentIdx++;
-          renderQuizView();
-        }
-      });
+      document.getElementById('btnPrev')?.addEventListener('click', () => gotoIdx(state.currentIdx - 1));
+      document.getElementById('btnNext')?.addEventListener('click', () => gotoIdx(state.currentIdx + 1));
       document.getElementById('btnNextChapter')?.addEventListener('click', () => {
         const nextCh = ch ? subj.chapters.find((c) => c.num === ch.num + 1) : null;
         if (nextCh) openChapter(nextCh.id);
       });
-      // Touch swipe left/right on mobile question card
-      const cardEl = document.getElementById('questionCard');
-      if (cardEl) {
-        let sx = 0, sy = 0;
-        cardEl.addEventListener('touchstart', (e) => {
-          sx = e.changedTouches[0].clientX;
-          sy = e.changedTouches[0].clientY;
-        }, { passive: true });
-        cardEl.addEventListener('touchend', (e) => {
-          const dx = e.changedTouches[0].clientX - sx;
-          const dy = e.changedTouches[0].clientY - sy;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-            if (dx < 0 && state.currentIdx < list.length - 1) { state.currentIdx++; renderQuizView(); }
-            else if (dx > 0 && state.currentIdx > 0) { state.currentIdx--; renderQuizView(); }
-          }
-        }, { passive: true });
-      }
-      document.querySelectorAll('#sheetGrid .sheet-num').forEach((b) => {
-        b.addEventListener('click', () => {
-          state.currentIdx = Number(b.dataset.idx);
-          renderQuizView();
-        });
-      });
+      document.querySelectorAll('#sheetGrid .sheet-num').forEach((b) => b.addEventListener('click', () => gotoIdx(Number(b.dataset.idx))));
       document.getElementById('btnResetChapter')?.addEventListener('click', () => {
         if (!ch) return;
         ch.questions.forEach((item) => delete progress.answers[item.id]);
         saveProgress();
         state.currentIdx = 0;
+        state.multiDraft.clear();
         updateSidebar();
-        renderQuizView();
-        showToast(`已重置第 ${ch.num} 章答题记录`);
+        renderQuizView(true);
+        showToast(`已重置第 ${ch.num} 章`);
       });
+
+      const cardEl = document.getElementById('questionCard');
+      if (cardEl) {
+        let sx = 0, sy = 0;
+        cardEl.addEventListener('touchstart', (e) => { sx = e.changedTouches[0].clientX; sy = e.changedTouches[0].clientY; }, { passive: true });
+        cardEl.addEventListener('touchend', (e) => {
+          const dx = e.changedTouches[0].clientX - sx;
+          const dy = e.changedTouches[0].clientY - sy;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            if (dx < 0) gotoIdx(state.currentIdx + 1);
+            else gotoIdx(state.currentIdx - 1);
+          }
+        }, { passive: true });
+      }
     }
   }
 
+  function gotoIdx(newIdx) {
+    const list = getCurrentList();
+    if (newIdx < 0 || newIdx >= list.length || newIdx === state.currentIdx) return;
+    clearTimeout(autoNextTimer);
+    state.currentIdx = newIdx;
+    state.multiDraft.clear();
+    renderQuizView(true);
+  }
+
   let autoNextTimer = null;
-  function handleSelectOption(q, letter) {
-    if (progress.studyMode === 'recite') return;
-    if (progress.answers[q.id]) return;
-    progress.answers[q.id] = { choice: letter, ts: Date.now() };
+  function commitAnswer(q, choice) {
+    progress.answers[q.id] = { choice: normAns(choice), ts: Date.now() };
+    state.multiDraft.clear();
     saveProgress();
     updateSidebar();
-    renderQuizView();
-    if (progress.autoNext && letter === q.answer) {
+    renderQuizView(false);
+    if (progress.autoNext && isAnswerCorrect(q, choice)) {
       clearTimeout(autoNextTimer);
       autoNextTimer = setTimeout(() => {
         const list = getCurrentList();
-        if (['chapter', 'wrong', 'starred', 'a2only'].includes(state.view) && state.currentIdx < list.length - 1) {
-          state.currentIdx++;
-          renderQuizView();
+        if (['chapter', 'wrong', 'starred', 'a2only', 'multionly', 'judgeonly'].includes(state.view) && state.currentIdx < list.length - 1) {
+          gotoIdx(state.currentIdx + 1);
         }
-      }, 650);
+      }, 620);
     }
+  }
+
+  function handleSelectOption(q, letter) {
+    if (progress.studyMode === 'recite' || progress.answers[q.id]) return;
+    if (q.type === 'MULTI') {
+      if (state.multiDraft.has(letter)) state.multiDraft.delete(letter);
+      else state.multiDraft.add(letter);
+      renderQuizView(false);
+      return;
+    }
+    commitAnswer(q, letter);
+  }
+
+  function submitMultiAnswer(q) {
+    if (!state.multiDraft.size || progress.answers[q.id]) return;
+    commitAnswer(q, [...state.multiDraft].sort().join(''));
   }
 
   function toggleStar(qId) {
@@ -657,8 +659,13 @@
     saveProgress();
     updateSidebar();
     if (state.view === 'exam') renderExamView();
-    else renderQuizView();
+    else renderQuizView(false);
   }
+
+  // Command Search Modal (Ctrl+K)
+  const searchModal = document.getElementById('searchModal');
+  const cmdInput = document.getElementById('cmdSearchInput');
+  const cmdResults = document.getElementById('cmdResults');
 
   function highlight(text, kw) {
     const safe = esc(text);
@@ -667,71 +674,66 @@
     return safe.replace(new RegExp(escapedKw, 'gi'), (m) => `<mark>${m}</mark>`);
   }
 
-  function renderSearchView() {
+  function openSearchModal() {
+    searchModal.classList.remove('hidden');
+    cmdInput.value = '';
+    renderCmdResults('');
+    setTimeout(() => cmdInput.focus(), 30);
+  }
+
+  function renderCmdResults(kw) {
     const subj = curSubj();
-    const kw = state.searchQuery.trim();
-    const lower = kw.toLowerCase();
+    const q = kw.trim();
+    if (!q) {
+      cmdResults.innerHTML = `<div class="muted" style="padding:20px;text-align:center;">在【${esc(subj.name)}】共 ${subj._allQuestions.length} 道题中即时搜索题干、考点或解析</div>`;
+      return;
+    }
+    const lower = q.toLowerCase();
     const matched = subj._allQuestions.filter(
-      (q) =>
-        q.stem.toLowerCase().includes(lower) ||
-        (q.tag || '').toLowerCase().includes(lower) ||
-        (q.explanation || '').toLowerCase().includes(lower) ||
-        q.options.some((o) => o.toLowerCase().includes(lower))
+      (item) =>
+        item.stem.toLowerCase().includes(lower) ||
+        (item.tag || '').toLowerCase().includes(lower) ||
+        (item.explanation || '').toLowerCase().includes(lower) ||
+        item.options.some((o) => o.toLowerCase().includes(lower))
     );
-
-    mainEl.innerHTML = `
-      <div class="quiz-header">
-        <div class="quiz-title-wrap">
-          <h1>${esc(subj.name)}搜索：“${esc(kw)}”</h1>
-          <p>在当前学科 ${subj._allQuestions.length} 道题中命中 ${matched.length} 题</p>
+    if (!matched.length) {
+      cmdResults.innerHTML = `<div class="muted" style="padding:24px;text-align:center;">未找到匹配题目</div>`;
+      return;
+    }
+    cmdResults.innerHTML = matched
+      .slice(0, 40)
+      .map(
+        (item) => `
+      <div class="cmd-item" data-ch="${esc(item._chapterId)}" data-qid="${esc(item.id)}">
+        <div class="q-badges" style="margin-bottom:4px;">
+          <span class="badge ${typeLabel(item.type).cls}">${typeLabel(item.type).text}</span>
+          <span class="badge badge-tag">第${item._chapterNum}章</span>
+          <span class="badge badge-a1">答案 ${item.type === 'JUDGE' ? (item.answer === 'A' ? '正确' : '错误') : item.answer}</span>
         </div>
-        <button class="btn btn-outline" id="btnExitSearch">返回</button>
-      </div>
-      ${
-        matched.length === 0
-          ? `<div class="empty-state">未找到匹配题目，换个关键词或切换另一学科试试。</div>`
-          : matched
-              .map(
-                (q) => `
-            <div class="search-result-card" data-ch="${esc(q._chapterId)}" data-qid="${esc(q.id)}">
-              <div class="q-badges" style="margin-bottom:6px;">
-                <span class="badge ${q.type === 'A2' ? 'badge-a2' : 'badge-a1'}">${q.type}</span>
-                <span class="badge badge-tag">第${q._chapterNum}章 · ${esc(q._chapterTitle)}</span>
-                <span class="badge badge-tag">${highlight(q.tag || '', kw)}</span>
-                <span class="badge badge-a1">答案：${q.answer}</span>
-              </div>
-              <div style="font-weight:600;margin-bottom:4px;">${highlight(q.stem, kw)}</div>
-              <div class="muted">${highlight(q.explanation || '', kw)}</div>
-            </div>`
-              )
-              .join('')
-      }
-    `;
+        <div style="font-weight:600;font-size:0.9rem;">${highlight(item.stem, q)}</div>
+      </div>`
+      )
+      .join('');
 
-    document.getElementById('btnExitSearch')?.addEventListener('click', () => {
-      searchInput.value = '';
-      clearSearchBtn.classList.add('hidden');
-      state.searchQuery = '';
-      state.view = 'dashboard';
-      render();
-    });
-
-    mainEl.querySelectorAll('.search-result-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        const ch = subj._chapterMap[card.dataset.ch];
-        const idx = ch ? ch.questions.findIndex((x) => x.id === card.dataset.qid) : 0;
-        openChapter(card.dataset.ch, Math.max(0, idx), 'ALL');
+    cmdResults.querySelectorAll('.cmd-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        const ch = subj._chapterMap[el.dataset.ch];
+        const idx = ch ? ch.questions.findIndex((x) => x.id === el.dataset.qid) : 0;
+        searchModal.classList.add('hidden');
+        openChapter(el.dataset.ch, Math.max(0, idx), 'ALL');
       });
     });
   }
 
+  document.getElementById('btnSearchOpen')?.addEventListener('click', openSearchModal);
+  cmdInput?.addEventListener('input', () => renderCmdResults(cmdInput.value));
+  document.querySelectorAll('[data-close="searchModal"]').forEach((el) => el.addEventListener('click', () => searchModal.classList.add('hidden')));
+
+  // Exam Mode
   let examCfg = { count: 30, type: 'ALL' };
   const examModal = document.getElementById('examModal');
 
-  function openExamModal() {
-    examModal.classList.remove('hidden');
-  }
-
+  function openExamModal() { examModal.classList.remove('hidden'); }
   function shuffle(arr) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) {
@@ -745,27 +747,17 @@
     const subj = curSubj();
     examModal.classList.add('hidden');
     let pool = subj._allQuestions.slice();
-    if (examCfg.type === 'A2') pool = pool.filter((q) => q.type === 'A2');
-    else if (examCfg.type === 'UNSEEN') {
-      const priority = pool.filter((q) => !progress.answers[q.id] || progress.answers[q.id].choice !== q.answer);
+    if (examCfg.type === 'UNSEEN') {
+      const priority = pool.filter((q) => !progress.answers[q.id] || !isAnswerCorrect(q, progress.answers[q.id].choice));
       pool = priority.length >= examCfg.count ? priority : [...shuffle(priority), ...shuffle(pool.filter((q) => !priority.includes(q)))];
+    } else {
+      pool = shuffle(pool);
     }
-    if (!pool.length) {
-      showToast('当前筛选条件下没有可抽取的题目');
-      return;
-    }
+    const chosen = pool.slice(0, Math.min(examCfg.count, pool.length));
+    if (!chosen.length) return showToast('题库为空');
 
-    const chosen = examCfg.type === 'UNSEEN' ? pool.slice(0, Math.min(examCfg.count, pool.length)) : shuffle(pool).slice(0, Math.min(examCfg.count, pool.length));
     if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
-    state.exam = {
-      subjectName: subj.name,
-      questions: chosen,
-      answers: {},
-      startedAt: Date.now(),
-      elapsedSec: 0,
-      submitted: false,
-      timerId: null,
-    };
+    state.exam = { subjectName: subj.name, questions: chosen, answers: {}, startedAt: Date.now(), elapsedSec: 0, submitted: false, timerId: null };
     state.view = 'exam';
     state.currentIdx = 0;
 
@@ -775,14 +767,11 @@
       const tEl = document.getElementById('examTimer');
       if (tEl) tEl.textContent = formatTime(state.exam.elapsedSec);
     }, 1000);
-
-    render();
+    render(true);
   }
 
   function formatTime(sec) {
-    const m = String(Math.floor(sec / 60)).padStart(2, '0');
-    const s = String(sec % 60).padStart(2, '0');
-    return `${m}:${s}`;
+    return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
   }
 
   function submitExam() {
@@ -790,10 +779,8 @@
     state.exam.submitted = true;
     clearInterval(state.exam.timerId);
     state.exam.questions.forEach((q) => {
-      const choice = state.exam.answers[q.id];
-      if (choice) {
-        progress.answers[q.id] = { choice, ts: Date.now() };
-      }
+      const c = state.exam.answers[q.id];
+      if (c) progress.answers[q.id] = { choice: normAns(c), ts: Date.now() };
     });
     saveProgress();
     updateSidebar();
@@ -803,33 +790,33 @@
   function renderExamView() {
     const ex = state.exam;
     if (!ex) return renderDashboard();
-
     const total = ex.questions.length;
     const answeredCount = Object.keys(ex.answers).length;
+    const q = ex.questions[state.currentIdx];
+    const isMulti = q.type === 'MULTI';
+    const isJudge = q.type === 'JUDGE';
 
     if (ex.submitted) {
       let correct = 0;
       const byCh = {};
-      ex.questions.forEach((q) => {
-        if (!byCh[q._chapterId]) byCh[q._chapterId] = { num: q._chapterNum, title: q._chapterTitle, total: 0, ok: 0 };
-        byCh[q._chapterId].total++;
-        if (ex.answers[q.id] === q.answer) {
-          correct++;
-          byCh[q._chapterId].ok++;
-        }
+      ex.questions.forEach((item) => {
+        if (!byCh[item._chapterId]) byCh[item._chapterId] = { num: item._chapterNum, title: item._chapterTitle, total: 0, ok: 0 };
+        byCh[item._chapterId].total++;
+        if (isAnswerCorrect(item, ex.answers[item.id])) { correct++; byCh[item._chapterId].ok++; }
       });
       const score = Math.round((correct / total) * 100);
       const chRows = Object.values(byCh).sort((a, b) => a.num - b.num);
-      const q = ex.questions[state.currentIdx];
-      const userChoice = ex.answers[q.id];
-      const isOk = userChoice === q.answer;
+      const userChoice = ex.answers[q.id] || '';
+      const isOk = isAnswerCorrect(q, userChoice);
+      const ansSet = new Set(normAns(q.answer).split(''));
+      const userSet = new Set(normAns(userChoice).split(''));
 
       mainEl.innerHTML = `
         <section class="hero-card">
           <div class="hero-top">
             <div>
-              <h1 class="hero-title">${esc(ex.subjectName)}模拟成绩：${score} 分（${correct} / ${total}）</h1>
-              <p class="hero-sub">用时 ${formatTime(ex.elapsedSec)} · 错题已自动归入错题本，下方可逐题复盘。</p>
+              <h1 class="hero-title">${esc(ex.subjectName)}模拟成绩：${score} 分（${correct}/${total}）</h1>
+              <p class="hero-sub">用时 ${formatTime(ex.elapsedSec)} · 错题已自动归入错题本</p>
             </div>
             <div class="hero-actions">
               <button class="btn btn-primary" id="btnExamAgain">再考一套</button>
@@ -837,236 +824,117 @@
             </div>
           </div>
           <div style="margin-top:12px;">
-            ${chRows
-              .map((r) => {
-                const p = Math.round((r.ok / r.total) * 100);
-                return `
-                <div class="report-bar-row">
-                  <span>第${r.num}章 ${esc(r.title)}</span>
-                  <div class="progress-bar" style="margin:0"><div class="progress-fill" style="width:${p}%"></div></div>
-                  <span style="text-align:right;font-weight:700;">${r.ok}/${r.total}</span>
-                </div>`;
-              })
-              .join('')}
+            ${chRows.map((r) => `<div class="report-bar-row"><span>第${r.num}章 ${esc(r.title)}</span><div class="progress-bar" style="margin:0"><div class="progress-fill" style="width:${Math.round((r.ok / r.total) * 100)}%"></div></div><span style="text-align:right;font-weight:700;">${r.ok}/${r.total}</span></div>`).join('')}
           </div>
         </section>
-
         <div class="quiz-layout">
           <article class="question-card">
             <div class="q-meta">
-              <div class="q-badges">
-                <span class="badge ${q.type === 'A2' ? 'badge-a2' : 'badge-a1'}">${q.type}</span>
-                <span class="badge badge-tag">第${q._chapterNum}章 · ${esc(q._chapterTitle)}</span>
-                <span class="badge badge-tag">${esc(q.tag || '')}</span>
-              </div>
-              <span class="muted">复盘 ${state.currentIdx + 1} / ${total}</span>
+              <div class="q-badges"><span class="badge ${typeLabel(q.type).cls}">${typeLabel(q.type).text}</span><span class="badge badge-tag">第${q._chapterNum}章</span></div>
+              <span class="muted">复盘 ${state.currentIdx + 1}/${total}</span>
             </div>
             <div class="q-stem">${esc(q.stem)}</div>
-            <div class="options-list">
-              ${q.options
-                .map((opt, i) => {
-                  const l = LETTERS[i];
-                  let cls = 'option-btn';
-                  if (l === q.answer) cls += ' correct';
-                  else if (userChoice === l) cls += ' wrong';
-                  return `<button class="${cls}" disabled><span class="option-key">${l}</span><span>${esc(opt)}</span></button>`;
-                })
-                .join('')}
+            <div class="options-list ${isJudge ? 'judge-grid' : ''}">
+              ${q.options.map((opt, i) => {
+                const l = LETTERS[i];
+                let cls = 'option-btn' + (isMulti ? ' multi-opt' : '');
+                if (ansSet.has(l)) cls += ' correct';
+                else if (userSet.has(l)) cls += ' wrong';
+                return `<button class="${cls}" disabled><span class="option-key">${isJudge ? (l === 'A' ? '✓' : '✕') : l}</span><span>${esc(opt)}</span></button>`;
+              }).join('')}
             </div>
             <div class="explanation-box ${isOk ? '' : 'is-wrong'}">
-              <div class="exp-head">${isOk ? `正确（${q.answer}）` : `错题 · 你选了 ${userChoice || '未作答'}，正确答案：${q.answer}`}</div>
+              <div class="exp-head">${isOk ? `正确（${q.answer}）` : `错题 · 你选了 ${userChoice || '未答'}，正确答案：${q.answer}`}</div>
               <div class="exp-body">${esc(q.explanation || '')}</div>
             </div>
             <div class="q-footer">
-              <button class="btn btn-outline" id="btnExamPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>← 上一题</button>
-              <button class="btn btn-primary" id="btnExamNext" ${state.currentIdx >= total - 1 ? 'disabled' : ''}>下一题 →</button>
+              <button class="btn btn-outline" id="btnExamPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>上一题</button>
+              <button class="btn btn-primary" id="btnExamNext" ${state.currentIdx >= total - 1 ? 'disabled' : ''}>下一题</button>
             </div>
           </article>
           <aside class="sheet-card">
             <div class="sheet-title"><span>复盘答题卡</span></div>
             <div class="sheet-grid" id="examSheet">
-              ${ex.questions
-                .map((item, idx) => {
-                  const ok = ex.answers[item.id] === item.answer;
-                  return `<button class="sheet-num ${idx === state.currentIdx ? 'current' : ''} ${ok ? 'done-ok' : 'done-err'}" data-idx="${idx}">${idx + 1}</button>`;
-                })
-                .join('')}
+              ${ex.questions.map((item, idx) => `<button class="sheet-num ${idx === state.currentIdx ? 'current' : ''} ${isAnswerCorrect(item, ex.answers[item.id]) ? 'done-ok' : 'done-err'}" data-idx="${idx}">${idx + 1}</button>`).join('')}
             </div>
           </aside>
-        </div>
-      `;
+        </div>`;
 
       document.getElementById('btnExamAgain')?.addEventListener('click', openExamModal);
-      document.getElementById('btnExamHome')?.addEventListener('click', () => {
-        state.exam = null;
-        state.view = 'dashboard';
-        render();
-      });
-      document.getElementById('btnExamPrev')?.addEventListener('click', () => {
-        if (state.currentIdx > 0) { state.currentIdx--; renderExamView(); }
-      });
-      document.getElementById('btnExamNext')?.addEventListener('click', () => {
-        if (state.currentIdx < total - 1) { state.currentIdx++; renderExamView(); }
-      });
-      document.querySelectorAll('#examSheet .sheet-num').forEach((b) => {
-        b.addEventListener('click', () => { state.currentIdx = Number(b.dataset.idx); renderExamView(); });
-      });
+      document.getElementById('btnExamHome')?.addEventListener('click', () => { state.exam = null; state.view = 'dashboard'; render(true); });
+      document.getElementById('btnExamPrev')?.addEventListener('click', () => { if (state.currentIdx > 0) { state.currentIdx--; renderExamView(); } });
+      document.getElementById('btnExamNext')?.addEventListener('click', () => { if (state.currentIdx < total - 1) { state.currentIdx++; renderExamView(); } });
+      document.querySelectorAll('#examSheet .sheet-num').forEach((b) => b.addEventListener('click', () => { state.currentIdx = Number(b.dataset.idx); renderExamView(); }));
       return;
     }
 
-    const q = ex.questions[state.currentIdx];
-    const picked = ex.answers[q.id];
-
+    const pickedSet = new Set(normAns(ex.answers[q.id] || '').split(''));
     mainEl.innerHTML = `
       <div class="quiz-header">
         <div class="quiz-title-wrap">
-          <h1>${esc(ex.subjectName)} · 模拟抽考（已答 ${answeredCount}/${total}）</h1>
-          <p>用时：<strong id="examTimer">${formatTime(ex.elapsedSec)}</strong> · 交卷后统一公布分数与解析</p>
+          <h1>${esc(ex.subjectName)} · 模拟抽考（${answeredCount}/${total}）</h1>
+          <p>用时 <strong id="examTimer">${formatTime(ex.elapsedSec)}</strong></p>
         </div>
-        <div class="toolbar-controls">
-          <button class="btn btn-primary" id="btnSubmitExam">交卷评分</button>
-        </div>
+        <button class="btn btn-primary" id="btnSubmitExam">交卷评分</button>
       </div>
-
       <div class="quiz-layout">
         <article class="question-card">
           <div class="q-meta">
-            <div class="q-badges">
-              <span class="badge ${q.type === 'A2' ? 'badge-a2' : 'badge-a1'}">${q.type}型题</span>
-              <span class="badge badge-tag">第${q._chapterNum}章 · ${esc(q._chapterTitle)}</span>
-            </div>
-            <span class="muted">${state.currentIdx + 1} / ${total}</span>
+            <div class="q-badges"><span class="badge ${typeLabel(q.type).cls}">${typeLabel(q.type).text}</span><span class="badge badge-tag">第${q._chapterNum}章</span></div>
+            <span class="muted">${state.currentIdx + 1}/${total}</span>
           </div>
           <div class="q-stem">${esc(q.stem)}</div>
-          <div class="options-list" id="examOptions">
-            ${q.options
-              .map((opt, i) => {
-                const l = LETTERS[i];
-                return `<button class="option-btn ${picked === l ? 'selected' : ''}" data-letter="${l}"><span class="option-key">${l}</span><span>${esc(opt)}</span></button>`;
-              })
-              .join('')}
+          <div class="options-list ${isJudge ? 'judge-grid' : ''}" id="examOptions">
+            ${q.options.map((opt, i) => {
+              const l = LETTERS[i];
+              return `<button class="option-btn ${isMulti ? 'multi-opt' : ''} ${pickedSet.has(l) ? 'selected' : ''}" data-letter="${l}"><span class="option-key">${isJudge ? (l === 'A' ? '✓' : '✕') : l}</span><span>${esc(opt)}</span></button>`;
+            }).join('')}
           </div>
           <div class="q-footer">
-            <button class="btn btn-outline" id="btnExamPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>← 上一题</button>
-            <button class="btn btn-primary" id="btnExamNext" ${state.currentIdx >= total - 1 ? 'disabled' : ''}>下一题 →</button>
+            <button class="btn btn-outline" id="btnExamPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>上一题</button>
+            <button class="btn btn-primary" id="btnExamNext" ${state.currentIdx >= total - 1 ? 'disabled' : ''}>下一题</button>
           </div>
         </article>
-
         <aside class="sheet-card">
           <div class="sheet-title"><span>考卷答题卡</span></div>
           <div class="sheet-grid" id="examSheet">
-            ${ex.questions
-              .map((item, idx) => {
-                const done = !!ex.answers[item.id];
-                return `<button class="sheet-num ${idx === state.currentIdx ? 'current' : ''} ${done ? 'done-ans' : ''}" data-idx="${idx}">${idx + 1}</button>`;
-              })
-              .join('')}
+            ${ex.questions.map((item, idx) => `<button class="sheet-num ${idx === state.currentIdx ? 'current' : ''} ${ex.answers[item.id] ? 'done-ans' : ''}" data-idx="${idx}">${idx + 1}</button>`).join('')}
           </div>
         </aside>
-      </div>
-    `;
+      </div>`;
 
     document.querySelectorAll('#examOptions .option-btn').forEach((b) => {
       b.addEventListener('click', () => {
-        ex.answers[q.id] = b.dataset.letter;
+        const l = b.dataset.letter;
+        if (isMulti) {
+          if (pickedSet.has(l)) pickedSet.delete(l); else pickedSet.add(l);
+          const v = [...pickedSet].sort().join('');
+          if (v) ex.answers[q.id] = v; else delete ex.answers[q.id];
+        } else {
+          ex.answers[q.id] = l;
+        }
         renderExamView();
       });
     });
-    document.getElementById('btnExamPrev')?.addEventListener('click', () => {
-      if (state.currentIdx > 0) { state.currentIdx--; renderExamView(); }
-    });
-    document.getElementById('btnExamNext')?.addEventListener('click', () => {
-      if (state.currentIdx < total - 1) { state.currentIdx++; renderExamView(); }
-    });
-    document.querySelectorAll('#examSheet .sheet-num').forEach((b) => {
-      b.addEventListener('click', () => { state.currentIdx = Number(b.dataset.idx); renderExamView(); });
-    });
+    document.getElementById('btnExamPrev')?.addEventListener('click', () => { if (state.currentIdx > 0) { state.currentIdx--; renderExamView(); } });
+    document.getElementById('btnExamNext')?.addEventListener('click', () => { if (state.currentIdx < total - 1) { state.currentIdx++; renderExamView(); } });
+    document.querySelectorAll('#examSheet .sheet-num').forEach((b) => b.addEventListener('click', () => { state.currentIdx = Number(b.dataset.idx); renderExamView(); }));
     document.getElementById('btnSubmitExam')?.addEventListener('click', () => {
       const unanswered = total - Object.keys(ex.answers).length;
-      if (unanswered > 0 && !confirm(`还有 ${unanswered} 题未作答，确定现在交卷吗？`)) return;
+      if (unanswered > 0 && !confirm(`还有 ${unanswered} 题未作答，确定交卷吗？`)) return;
       submitExam();
     });
   }
 
-  function render() {
+  function render(scrollTop = false) {
     updateSidebar();
     if (state.view === 'dashboard') renderDashboard();
-    else if (state.view === 'search') renderSearchView();
     else if (state.view === 'exam') renderExamView();
-    else renderQuizView();
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    else renderQuizView(true);
+    if (scrollTop) window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
-  document.getElementById('btnHome').addEventListener('click', () => {
-    state.view = 'dashboard';
-    render();
-  });
-
-  document.getElementById('btnThemeToggle').addEventListener('click', () => {
-    progress.theme = progress.theme === 'dark' ? 'light' : 'dark';
-    saveProgress();
-    applyTheme();
-  });
-
-  document.getElementById('btnSidebarToggle').addEventListener('click', () => {
-    sidebarEl.classList.toggle('open');
-    backdropEl.classList.toggle('hidden');
-  });
-  backdropEl.addEventListener('click', closeMobileSidebar);
-
-  document.querySelectorAll('#globalNav .nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const v = btn.dataset.view;
-      if (v === 'dashboard') {
-        state.view = 'dashboard';
-        render();
-      } else {
-        openCollection(v);
-      }
-      closeMobileSidebar();
-    });
-  });
-
-  searchInput.addEventListener('input', () => {
-    const val = searchInput.value;
-    clearSearchBtn.classList.toggle('hidden', !val);
-    state.searchQuery = val;
-    if (val.trim()) {
-      state.view = 'search';
-      render();
-    } else if (state.view === 'search') {
-      state.view = 'dashboard';
-      render();
-    }
-  });
-
-  clearSearchBtn.addEventListener('click', () => {
-    searchInput.value = '';
-    clearSearchBtn.classList.add('hidden');
-    state.searchQuery = '';
-    state.view = 'dashboard';
-    render();
-  });
-
-  document.getElementById('btnExamQuick').addEventListener('click', openExamModal);
-  document.querySelectorAll('[data-close="examModal"]').forEach((el) => {
-    el.addEventListener('click', () => examModal.classList.add('hidden'));
-  });
-  document.querySelectorAll('#examCountSeg .seg-btn').forEach((b) => {
-    b.addEventListener('click', () => {
-      examCfg.count = Number(b.dataset.val);
-      document.querySelectorAll('#examCountSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-    });
-  });
-  document.querySelectorAll('#examTypeSeg .seg-btn').forEach((b) => {
-    b.addEventListener('click', () => {
-      examCfg.type = b.dataset.val;
-      document.querySelectorAll('#examTypeSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-    });
-  });
-  document.getElementById('btnStartExam').addEventListener('click', startExam);
-
-  // Memory sync (one-click extract & import across browsers)
+  // Memory Sync Modal
   const syncModal = document.getElementById('syncModal');
   const syncExportText = document.getElementById('syncExportText');
   const syncImportText = document.getElementById('syncImportText');
@@ -1074,14 +942,10 @@
   let syncImportMode = 'merge';
 
   function encodeMemoryCode() {
-    const compactAnswers = {};
-    Object.entries(progress.answers || {}).forEach(([qid, rec]) => {
-      if (rec && rec.choice) compactAnswers[qid] = rec.choice;
-    });
-    const compactStarred = Object.keys(progress.starred || {}).filter((k) => progress.starred[k]);
-    const payload = { v: 1, a: compactAnswers, s: compactStarred };
-    const json = JSON.stringify(payload);
-    const bytes = new TextEncoder().encode(json);
+    const a = {};
+    Object.entries(progress.answers || {}).forEach(([qid, rec]) => { if (rec && rec.choice) a[qid] = rec.choice; });
+    const s = Object.keys(progress.starred || {}).filter((k) => progress.starred[k]);
+    const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, a, s }));
     let bin = '';
     bytes.forEach((b) => (bin += String.fromCharCode(b)));
     return 'MED1:' + btoa(bin);
@@ -1090,25 +954,13 @@
   function decodeMemoryPayload(rawStr) {
     const text = (rawStr || '').trim();
     if (!text) throw new Error('EMPTY');
-    if (text.startsWith('MED1:')) {
-      const b64 = text.slice(5).replace(/\s+/g, '');
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const obj = JSON.parse(new TextDecoder().decode(bytes));
-      const answers = {};
-      Object.entries(obj.a || {}).forEach(([qid, choice]) => {
-        if (choice) answers[qid] = { choice: String(choice).toUpperCase(), ts: Date.now() };
-      });
-      const starred = {};
-      (obj.s || []).forEach((qid) => { starred[qid] = true; });
-      return { answers, starred };
-    }
-    const obj = JSON.parse(text);
+    const obj = text.startsWith('MED1:')
+      ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(text.slice(5).replace(/\s+/g, '')), (c) => c.charCodeAt(0))))
+      : JSON.parse(text);
     const answers = {};
     Object.entries(obj.answers || obj.a || {}).forEach(([qid, rec]) => {
-      const choice = typeof rec === 'string' ? rec : rec && rec.choice;
-      if (choice) answers[qid] = { choice: String(choice).toUpperCase(), ts: (rec && rec.ts) || Date.now() };
+      const c = typeof rec === 'string' ? rec : rec && rec.choice;
+      if (c) answers[qid] = { choice: normAns(c), ts: (rec && rec.ts) || Date.now() };
     });
     const starred = {};
     if (Array.isArray(obj.s)) obj.s.forEach((qid) => (starred[qid] = true));
@@ -1117,33 +969,22 @@
   }
 
   function applyImportedMemory(decoded, mode) {
-    if (mode === 'replace') {
-      progress.answers = decoded.answers;
-      progress.starred = decoded.starred;
-    } else {
-      progress.answers = { ...(progress.answers || {}), ...decoded.answers };
-      progress.starred = { ...(progress.starred || {}), ...decoded.starred };
-    }
+    progress.answers = mode === 'replace' ? decoded.answers : { ...(progress.answers || {}), ...decoded.answers };
+    progress.starred = mode === 'replace' ? decoded.starred : { ...(progress.starred || {}), ...decoded.starred };
     saveProgress();
-    render();
+    render(false);
     updateSyncSummary();
-    const ansCnt = Object.keys(decoded.answers).length;
-    const starCnt = Object.keys(decoded.starred).length;
-    showToast(`记忆导入成功（${mode === 'replace' ? '覆盖' : '合并'}：${ansCnt} 道答题，${starCnt} 道收藏）`);
+    showToast(`记忆同步成功（${mode === 'replace' ? '覆盖' : '合并'}：${Object.keys(decoded.answers).length} 题，${Object.keys(decoded.starred).length} 收藏）`);
   }
 
   function updateSyncSummary() {
-    if (!syncSummary) return;
-    let totalDone = 0;
-    let totalWrong = 0;
+    let totalDone = 0, totalWrong = 0;
     const parts = SUBJECTS.map((s) => {
       const st = getStats(s._allQuestions);
-      totalDone += st.done;
-      totalWrong += st.wrong;
-      return `<span><strong>${esc(s.name)}</strong> ${st.done}/${st.total}（错${st.wrong}）</span>`;
+      totalDone += st.done; totalWrong += st.wrong;
+      return `<span><strong>${esc(s.shortName || s.name)}</strong> ${st.done}/${st.total}</span>`;
     });
-    const totalStar = Object.keys(progress.starred || {}).filter((k) => progress.starred[k]).length;
-    syncSummary.innerHTML = `<span>总已刷 <strong>${totalDone}</strong> 题 · 错题 <strong>${totalWrong}</strong> · 收藏 <strong>${totalStar}</strong></span>` + parts.join('');
+    syncSummary.innerHTML = `<span>累计已刷 <strong>${totalDone}</strong> 题 · 错题 <strong>${totalWrong}</strong></span>` + parts.join('');
   }
 
   function openSyncModal() {
@@ -1154,119 +995,96 @@
   }
 
   document.getElementById('btnSyncOpen')?.addEventListener('click', openSyncModal);
-  document.querySelectorAll('[data-close="syncModal"]').forEach((el) => {
-    el.addEventListener('click', () => syncModal.classList.add('hidden'));
-  });
-  document.querySelectorAll('#syncModeSeg .seg-btn').forEach((b) => {
-    b.addEventListener('click', () => {
-      syncImportMode = b.dataset.val;
-      document.querySelectorAll('#syncModeSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-    });
-  });
+  document.querySelectorAll('[data-close="syncModal"]').forEach((el) => el.addEventListener('click', () => syncModal.classList.add('hidden')));
+  document.querySelectorAll('#syncModeSeg .seg-btn').forEach((b) => b.addEventListener('click', () => {
+    syncImportMode = b.dataset.val;
+    document.querySelectorAll('#syncModeSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+  }));
   document.getElementById('btnExtractCopy')?.addEventListener('click', async () => {
     const code = encodeMemoryCode();
     syncExportText.value = code;
     syncExportText.select();
-    try {
-      await navigator.clipboard.writeText(code);
-      showToast('已一键提取并复制记忆口令码！');
-    } catch {
-      document.execCommand('copy');
-      showToast('已生成记忆口令码（可长按/Ctrl+C复制）');
-    }
+    try { await navigator.clipboard.writeText(code); showToast('已一键提取并复制记忆口令码'); }
+    catch { document.execCommand('copy'); showToast('已生成口令码，可直接复制'); }
   });
   document.getElementById('btnDownloadJson')?.addEventListener('click', () => {
-    document.getElementById('btnExportProgress').click();
-  });
-  document.getElementById('btnImportFromFile')?.addEventListener('click', () => {
-    document.getElementById('fileImport').click();
-  });
-  document.getElementById('btnApplyImport')?.addEventListener('click', () => {
-    try {
-      const decoded = decodeMemoryPayload(syncImportText.value);
-      applyImportedMemory(decoded, syncImportMode);
-      syncModal.classList.add('hidden');
-    } catch {
-      showToast('导入失败：请检查粘贴的记忆口令码或 JSON 是否完整');
-    }
-  });
-
-  document.getElementById('btnExportProgress').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(progress, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = `医学复习记忆_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
+    a.href = url; a.download = `期末复习记忆_${new Date().toISOString().slice(0, 10)}.json`; a.click();
     URL.revokeObjectURL(url);
-    showToast('已导出全部学科学习记忆文件');
+    showToast('已下载记忆备份文件');
   });
-
   const fileImport = document.getElementById('fileImport');
-  document.getElementById('btnImportProgress').addEventListener('click', () => fileImport.click());
-  fileImport.addEventListener('change', (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
+  document.getElementById('btnImportFromFile')?.addEventListener('click', () => fileImport.click());
+  fileImport?.addEventListener('change', (e) => {
+    const f = e.target.files[0]; if (!f) return;
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const decoded = decodeMemoryPayload(reader.result);
-        applyImportedMemory(decoded, syncImportMode);
-        syncModal?.classList.add('hidden');
-      } catch {
-        showToast('导入失败：文件格式无效');
-      }
+      try { applyImportedMemory(decodeMemoryPayload(reader.result), syncImportMode); syncModal.classList.add('hidden'); }
+      catch { showToast('导入失败：文件格式无效'); }
     };
-    reader.readAsText(f);
-    fileImport.value = '';
+    reader.readAsText(f); fileImport.value = '';
+  });
+  document.getElementById('btnApplyImport')?.addEventListener('click', () => {
+    try { applyImportedMemory(decodeMemoryPayload(syncImportText.value), syncImportMode); syncModal.classList.add('hidden'); }
+    catch { showToast('导入失败：请检查记忆口令码是否完整'); }
+  });
+  document.getElementById('btnResetSubject')?.addEventListener('click', () => {
+    const subj = curSubj();
+    if (!confirm(`确定清空【${subj.name}】的全部答题记录和收藏吗？`)) return;
+    subj._allQuestions.forEach((q) => { delete progress.answers[q.id]; delete progress.starred[q.id]; });
+    saveProgress();
+    syncModal.classList.add('hidden');
+    render(false);
+    showToast(`已清空【${subj.name}】记录`);
   });
 
-  document.getElementById('btnResetAll').addEventListener('click', () => {
-    const subj = curSubj();
-    if (!confirm(`确定要清空【${subj.name}】的所有答题记录和收藏吗？（不影响其他学科）`)) return;
-    subj._allQuestions.forEach((q) => {
-      delete progress.answers[q.id];
-      delete progress.starred[q.id];
-    });
-    saveProgress();
-    render();
-    showToast(`已清空【${subj.name}】进度`);
-  });
+  // Global bindings
+  document.getElementById('btnHome').addEventListener('click', () => { state.view = 'dashboard'; render(true); });
+  document.getElementById('btnThemeToggle').addEventListener('click', () => { progress.theme = progress.theme === 'dark' ? 'light' : 'dark'; saveProgress(); applyTheme(); });
+  document.getElementById('btnSidebarToggle').addEventListener('click', () => { sidebarEl.classList.toggle('open'); backdropEl.classList.toggle('hidden'); });
+  backdropEl.addEventListener('click', closeMobileSidebar);
+
+  document.getElementById('btnExamQuick').addEventListener('click', openExamModal);
+  document.querySelectorAll('[data-close="examModal"]').forEach((el) => el.addEventListener('click', () => examModal.classList.add('hidden')));
+  document.querySelectorAll('#examCountSeg .seg-btn').forEach((b) => b.addEventListener('click', () => {
+    examCfg.count = Number(b.dataset.val);
+    document.querySelectorAll('#examCountSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+  }));
+  document.querySelectorAll('#examTypeSeg .seg-btn').forEach((b) => b.addEventListener('click', () => {
+    examCfg.type = b.dataset.val;
+    document.querySelectorAll('#examTypeSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+  }));
+  document.getElementById('btnStartExam').addEventListener('click', startExam);
 
   document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-    if (!examModal.classList.contains('hidden')) return;
-
-    if (state.view === 'exam' && state.exam && !state.exam.submitted) {
-      const q = state.exam.questions[state.currentIdx];
-      if (!q) return;
-      const k = e.key.toUpperCase();
-      if (LETTERS.includes(k)) { state.exam.answers[q.id] = k; renderExamView(); }
-      else if (['1', '2', '3', '4', '5'].includes(e.key)) { state.exam.answers[q.id] = LETTERS[Number(e.key) - 1]; renderExamView(); }
-      else if (e.key === 'ArrowRight' || e.key === 'Enter') {
-        if (state.currentIdx < state.exam.questions.length - 1) { state.currentIdx++; renderExamView(); }
-      } else if (e.key === 'ArrowLeft') {
-        if (state.currentIdx > 0) { state.currentIdx--; renderExamView(); }
-      }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearchModal(); return; }
+    if (e.key === 'Escape') {
+      searchModal.classList.add('hidden');
+      examModal.classList.add('hidden');
+      syncModal.classList.add('hidden');
       return;
     }
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (!examModal.classList.contains('hidden') || !syncModal.classList.contains('hidden') || !searchModal.classList.contains('hidden')) return;
 
-    if (['chapter', 'wrong', 'starred', 'a2only'].includes(state.view)) {
+    if (['chapter', 'wrong', 'starred', 'a2only', 'multionly', 'judgeonly'].includes(state.view)) {
       const list = getCurrentList();
       const q = list[state.currentIdx];
       if (!q) return;
       const k = e.key.toUpperCase();
-      if (LETTERS.includes(k)) handleSelectOption(q, k);
-      else if (['1', '2', '3', '4', '5'].includes(e.key)) handleSelectOption(q, LETTERS[Number(e.key) - 1]);
+      if (LETTERS.includes(k) && LETTERS.indexOf(k) < q.options.length) handleSelectOption(q, k);
+      else if (['1', '2', '3', '4', '5'].includes(e.key) && Number(e.key) <= q.options.length) handleSelectOption(q, LETTERS[Number(e.key) - 1]);
       else if (k === 'S') toggleStar(q.id);
-      else if (e.key === 'ArrowRight' || e.key === 'Enter') {
-        if (state.currentIdx < list.length - 1) { state.currentIdx++; renderQuizView(); }
-      } else if (e.key === 'ArrowLeft') {
-        if (state.currentIdx > 0) { state.currentIdx--; renderQuizView(); }
-      }
+      else if (e.key === 'Enter') {
+        if (q.type === 'MULTI' && !progress.answers[q.id] && state.multiDraft.size > 0) submitMultiAnswer(q);
+        else gotoIdx(state.currentIdx + 1);
+      } else if (e.key === 'ArrowRight') gotoIdx(state.currentIdx + 1);
+      else if (e.key === 'ArrowLeft') gotoIdx(state.currentIdx - 1);
     }
   });
 
   applyTheme();
-  render();
+  render(true);
 })();
