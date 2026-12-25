@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>病理生理学 · 精选母题复习系统（人卫第10版）</title>
+  <meta name="theme-color" content="#0d9488" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="病生复习" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部导航栏 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btnSidebarToggle" class="icon-btn mobile-only" aria-label="章节目录" title="章节目录">☰</button>
+        <div class="brand" id="btnHome" role="button" tabindex="0">
+          <span class="brand-mark">病</span>
+          <div class="brand-text">
+            <div class="brand-title">病理生理学精选复习</div>
+            <div class="brand-sub">人卫第10版 · A1/A2 经典母题</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="search-box">
+          <input id="searchInput" type="search" placeholder="搜索题干、考点、解析（如：低钾、AG、DIC、肺性脑病）..." autocomplete="off" />
+          <button id="btnClearSearch" class="search-clear hidden" title="清空">×</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btnExamQuick" class="btn btn-primary btn-sm">模拟抽考</button>
+        <button id="btnThemeToggle" class="icon-btn" title="切换深色/浅色模式" aria-label="切换主题">◐</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- 左侧章节导航 -->
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-section">
+          <div class="sidebar-label">复习视图</div>
+          <nav class="nav-list" id="globalNav">
+            <button class="nav-item active" data-view="dashboard">
+              <span class="nav-dot"></span>
+              <span class="nav-text">全书总览</span>
+              <span class="nav-badge" id="badgeTotal">0</span>
+            </button>
+            <button class="nav-item" data-view="wrong">
+              <span class="nav-dot dot-danger"></span>
+              <span class="nav-text">错题本</span>
+              <span class="nav-badge badge-danger" id="badgeWrong">0</span>
+            </button>
+            <button class="nav-item" data-view="starred">
+              <span class="nav-dot dot-warn"></span>
+              <span class="nav-text">收藏夹</span>
+              <span class="nav-badge badge-warn" id="badgeStarred">0</span>
+            </button>
+            <button class="nav-item" data-view="a2only">
+              <span class="nav-dot dot-info"></span>
+              <span class="nav-text">全书 A2 病例题</span>
+              <span class="nav-badge" id="badgeA2">0</span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="sidebar-section chapters-section">
+          <div class="sidebar-label">14 章精选目录</div>
+          <nav class="nav-list" id="chapterNav"></nav>
+        </div>
+
+        <div class="sidebar-footer">
+          <button id="btnExportProgress" class="btn btn-ghost btn-xs">导出进度</button>
+          <button id="btnImportProgress" class="btn btn-ghost btn-xs">导入</button>
+          <button id="btnResetAll" class="btn btn-ghost btn-xs text-danger">重置</button>
+          <input id="fileImport" type="file" accept=".json" class="hidden" />
+        </div>
+      </aside>
+
+      <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+      <!-- 主内容区 -->
+      <main id="mainContent" class="main-content">
+        <!-- 动态渲染 -->
+      </main>
+    </div>
+  </div>
+
+  <!-- 模拟考配置弹窗 -->
+  <div id="examModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="examModal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>全书模拟抽考</h3>
+        <button class="icon-btn" data-close="examModal">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">按章节权重从全书 14 章精选母题中随机组卷，交卷后自动生成分章节掌握度诊断。</p>
+        <div class="form-group">
+          <label>抽题数量</label>
+          <div class="segmented" id="examCountSeg">
+            <button type="button" class="seg-btn active" data-val="30">30 题（约15分钟）</button>
+            <button type="button" class="seg-btn" data-val="50">50 题（约25分钟）</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>题型范围</label>
+          <div class="segmented" id="examTypeSeg">
+            <button type="button" class="seg-btn active" data-val="ALL">A1 + A2 混合</button>
+            <button type="button" class="seg-btn" data-val="A2">仅 A2 病例分析</button>
+            <button type="button" class="seg-btn" data-val="UNSEEN">优先未做/错题</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close="examModal">取消</button>
+        <button id="btnStartExam" class="btn btn-primary">立即开考</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script>if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { navigator.serviceWorker.register('./sw.js').catch(() => {}); }</script>
+</body>
+</html>

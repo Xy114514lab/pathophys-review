@@ -1,0 +1,10 @@
+{
+  "name": "病理生理学精选复习",
+  "short_name": "病生复习",
+  "description": "人卫第10版病理生理学 14 章 A1/A2 经典母题离线复习系统",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f7f9",
+  "theme_color": "#0d9488",
+  "lang": "zh-CN"
+}

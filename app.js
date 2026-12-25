@@ -1,0 +1,1024 @@
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'pathophys_review_v1';
+  const LETTERS = ['A', 'B', 'C', 'D', 'E'];
+
+  const BANK = window.PATHOPHYS_DATA || { chapters: [] };
+  const ALL_QUESTIONS = [];
+  const CHAPTER_MAP = {};
+
+  BANK.chapters.forEach((ch) => {
+    CHAPTER_MAP[ch.id] = ch;
+    (ch.questions || []).forEach((q) => {
+      q._chapterId = ch.id;
+      q._chapterNum = ch.num;
+      q._chapterTitle = ch.title;
+      ALL_QUESTIONS.push(q);
+    });
+  });
+
+  const Q_MAP = Object.fromEntries(ALL_QUESTIONS.map((q) => [q.id, q]));
+
+  function loadProgress() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          answers: parsed.answers || {},
+          starred: parsed.starred || {},
+          theme: parsed.theme || 'light',
+          lastChapter: parsed.lastChapter || null,
+          studyMode: parsed.studyMode || 'quiz', // quiz | recite
+        };
+      }
+    } catch {}
+    return { answers: {}, starred: {}, theme: 'light', lastChapter: null, studyMode: 'quiz' };
+  }
+
+  let progress = loadProgress();
+
+  function saveProgress() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    } catch {}
+  }
+
+  const state = {
+    view: 'dashboard', // dashboard | chapter | wrong | starred | a2only | search | exam
+    chapterId: null,
+    filterType: 'ALL', // ALL | A1 | A2 | UNDONE | WRONG
+    currentIdx: 0,
+    showKeyPoints: true,
+    searchQuery: '',
+    exam: null, // { questions, answers, startedAt, submitted, durationSec, timerId }
+  };
+
+  // DOM refs
+  const mainEl = document.getElementById('mainContent');
+  const chapterNavEl = document.getElementById('chapterNav');
+  const sidebarEl = document.getElementById('sidebar');
+  const backdropEl = document.getElementById('sidebarBackdrop');
+  const searchInput = document.getElementById('searchInput');
+  const clearSearchBtn = document.getElementById('btnClearSearch');
+  const toastEl = document.getElementById('toast');
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2200);
+  }
+
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', progress.theme === 'dark' ? 'dark' : 'light');
+  }
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function getStats(questions = ALL_QUESTIONS) {
+    let done = 0;
+    let correct = 0;
+    let wrong = 0;
+    questions.forEach((q) => {
+      const rec = progress.answers[q.id];
+      if (rec) {
+        done++;
+        if (rec.choice === q.answer) correct++;
+        else wrong++;
+      }
+    });
+    const acc = done ? Math.round((correct / done) * 100) : 0;
+    return { total: questions.length, done, correct, wrong, acc };
+  }
+
+  function getWrongQuestions() {
+    return ALL_QUESTIONS.filter((q) => {
+      const rec = progress.answers[q.id];
+      return rec && rec.choice !== q.answer;
+    });
+  }
+
+  function getStarredQuestions() {
+    return ALL_QUESTIONS.filter((q) => !!progress.starred[q.id]);
+  }
+
+  function getA2Questions() {
+    return ALL_QUESTIONS.filter((q) => q.type === 'A2');
+  }
+
+  function getCurrentList() {
+    let list = [];
+    if (state.view === 'chapter' && CHAPTER_MAP[state.chapterId]) {
+      list = CHAPTER_MAP[state.chapterId].questions || [];
+    } else if (state.view === 'wrong') {
+      list = getWrongQuestions();
+    } else if (state.view === 'starred') {
+      list = getStarredQuestions();
+    } else if (state.view === 'a2only') {
+      list = getA2Questions();
+    }
+    if (state.view === 'chapter') {
+      if (state.filterType === 'A1') list = list.filter((q) => q.type === 'A1');
+      else if (state.filterType === 'A2') list = list.filter((q) => q.type === 'A2');
+      else if (state.filterType === 'UNDONE') list = list.filter((q) => !progress.answers[q.id]);
+      else if (state.filterType === 'WRONG') list = list.filter((q) => progress.answers[q.id] && progress.answers[q.id].choice !== q.answer);
+    }
+    return list;
+  }
+
+  function closeMobileSidebar() {
+    sidebarEl.classList.remove('open');
+    backdropEl.classList.add('hidden');
+  }
+
+  function updateSidebar() {
+    document.getElementById('badgeTotal').textContent = ALL_QUESTIONS.length;
+    document.getElementById('badgeWrong').textContent = getWrongQuestions().length;
+    document.getElementById('badgeStarred').textContent = getStarredQuestions().length;
+    document.getElementById('badgeA2').textContent = getA2Questions().length;
+
+    document.querySelectorAll('#globalNav .nav-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === state.view);
+    });
+
+    chapterNavEl.innerHTML = BANK.chapters
+      .map((ch) => {
+        const st = getStats(ch.questions);
+        const active = state.view === 'chapter' && state.chapterId === ch.id ? 'active' : '';
+        return `
+          <button class="nav-item ${active}" data-ch="${esc(ch.id)}">
+            <span class="nav-ch-num">${ch.num}</span>
+            <span class="nav-text">${esc(ch.title)}</span>
+            <span class="nav-badge">${st.done}/${st.total}</span>
+          </button>`;
+      })
+      .join('');
+
+    chapterNavEl.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openChapter(btn.dataset.ch);
+        closeMobileSidebar();
+      });
+    });
+  }
+
+  function openChapter(chId, idx = 0, filterType = 'ALL') {
+    if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
+    state.exam = null;
+    state.view = 'chapter';
+    state.chapterId = chId;
+    state.filterType = filterType;
+    state.currentIdx = idx;
+    progress.lastChapter = chId;
+    saveProgress();
+    render();
+  }
+
+  function openCollection(viewName) {
+    if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
+    state.exam = null;
+    state.view = viewName;
+    state.currentIdx = 0;
+    render();
+  }
+
+  function renderDashboard() {
+    const st = getStats();
+    const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
+    const a1Count = ALL_QUESTIONS.filter((q) => q.type === 'A1').length;
+    const a2Count = ALL_QUESTIONS.length - a1Count;
+    const resumeCh = progress.lastChapter && CHAPTER_MAP[progress.lastChapter] ? CHAPTER_MAP[progress.lastChapter] : BANK.chapters[0];
+
+    mainEl.innerHTML = `
+      <section class="hero-card">
+        <div class="hero-top">
+          <div>
+            <h1 class="hero-title">病理生理学 · 考前精选母题库</h1>
+            <p class="hero-sub">全书 14 章去重浓缩，仅保留高频经典 A1（${a1Count}题）+ A2 病例（${a2Count}题），逐题医学核校并附核心考点解析。</p>
+          </div>
+          <div class="hero-actions">
+            ${resumeCh ? `<button class="btn btn-primary" id="btnResume">继续学习：第${resumeCh.num}章</button>` : ''}
+            <button class="btn btn-outline" id="btnDashRecite">背题速览模式</button>
+            <button class="btn btn-outline" id="btnDashExam">开始模拟抽考</button>
+          </div>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-val">${st.done} <span class="muted">/ ${st.total}</span></div>
+            <div class="stat-label">已刷母题进度（${pct}%）</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" style="color:var(--success)">${st.acc}%</div>
+            <div class="stat-label">当前正确率（对 ${st.correct} 题）</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" style="color:var(--danger)">${st.wrong}</div>
+            <div class="stat-label">待消灭错题</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" style="color:var(--warn)">${getStarredQuestions().length}</div>
+            <div class="stat-label">重点收藏题</div>
+          </div>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+      </section>
+
+      <div class="section-head">
+        <h2>全书 14 章精选入口</h2>
+        <span class="muted">点击章节立即刷题 · 每章均含高频考点速记卡</span>
+      </div>
+
+      <section class="chapters-grid">
+        ${BANK.chapters
+          .map((ch) => {
+            const cst = getStats(ch.questions);
+            const cpct = cst.total ? Math.round((cst.done / cst.total) * 100) : 0;
+            const ca1 = ch.questions.filter((q) => q.type === 'A1').length;
+            const ca2 = ch.questions.length - ca1;
+            return `
+              <article class="chapter-card" data-ch="${esc(ch.id)}">
+                <div class="ch-card-head">
+                  <span class="ch-num-pill">第 ${ch.num} 章</span>
+                  <div class="ch-meta-pills">
+                    <span>A1: ${ca1}</span>
+                    <span>A2: ${ca2}</span>
+                  </div>
+                </div>
+                <div>
+                  <div class="ch-card-title">${esc(ch.title)}</div>
+                  <p class="ch-card-sub">${esc(ch.subtitle || '')}</p>
+                </div>
+                <div class="progress-bar"><div class="progress-fill" style="width:${cpct}%"></div></div>
+                <div class="ch-card-foot">
+                  <span>已刷 ${cst.done}/${cst.total} 题</span>
+                  <span>${cst.done ? `正确率 ${cst.acc}%` : '未开始'}</span>
+                </div>
+              </article>`;
+          })
+          .join('')}
+      </section>
+    `;
+
+    document.getElementById('btnResume')?.addEventListener('click', () => {
+      if (resumeCh) openChapter(resumeCh.id);
+    });
+    document.getElementById('btnDashRecite')?.addEventListener('click', () => {
+      progress.studyMode = 'recite';
+      saveProgress();
+      if (resumeCh) openChapter(resumeCh.id);
+    });
+    document.getElementById('btnDashExam')?.addEventListener('click', openExamModal);
+
+    mainEl.querySelectorAll('.chapter-card').forEach((card) => {
+      card.addEventListener('click', () => openChapter(card.dataset.ch));
+    });
+  }
+
+  function renderQuizView() {
+    const list = getCurrentList();
+    const isChapter = state.view === 'chapter';
+    const ch = isChapter ? CHAPTER_MAP[state.chapterId] : null;
+
+    const titleMap = {
+      chapter: ch ? `第 ${ch.num} 章 · ${ch.title}` : '',
+      wrong: '错题本 · 精准消灭薄弱点',
+      starred: '重点收藏夹',
+      a2only: '全书 A2 临床病例专项',
+    };
+    const subMap = {
+      chapter: ch ? ch.subtitle : '',
+      wrong: '答错的题目会自动归入此处，重做答对后将自动移出',
+      starred: '考前最后 10 分钟必看重点题',
+      a2only: '精选全书 14 章高频临床病例与血气分析题',
+    };
+
+    if (state.currentIdx >= list.length) state.currentIdx = Math.max(0, list.length - 1);
+    const q = list[state.currentIdx];
+
+    const keyPointsHtml =
+      isChapter && ch && ch.keyPoints && ch.keyPoints.length
+        ? `
+      <section class="keypoints-card">
+        <button class="keypoints-toggle" id="btnToggleKP">
+          <span>本章高频考点速记（${ch.keyPoints.length} 条）</span>
+          <span>${state.showKeyPoints ? '收起 ▲' : '展开 ▼'}</span>
+        </button>
+        <div class="keypoints-grid ${state.showKeyPoints ? '' : 'hidden'}">
+          ${ch.keyPoints
+            .map(
+              (kp) => `
+            <div class="kp-item">
+              <div class="kp-title">${esc(kp.title)}</div>
+              <div class="kp-detail">${esc(kp.detail)}</div>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </section>`
+        : '';
+
+    const filterHtml = isChapter
+      ? `
+      <div class="segmented" id="filterSeg">
+        <button class="seg-btn ${state.filterType === 'ALL' ? 'active' : ''}" data-f="ALL">全部</button>
+        <button class="seg-btn ${state.filterType === 'A1' ? 'active' : ''}" data-f="A1">A1</button>
+        <button class="seg-btn ${state.filterType === 'A2' ? 'active' : ''}" data-f="A2">A2病例</button>
+        <button class="seg-btn ${state.filterType === 'UNDONE' ? 'active' : ''}" data-f="UNDONE">未做</button>
+        <button class="seg-btn ${state.filterType === 'WRONG' ? 'active' : ''}" data-f="WRONG">错题</button>
+      </div>`
+      : '';
+
+    let bodyHtml = '';
+    if (!q) {
+      bodyHtml = `
+        <div class="empty-state">
+          <h3>当前筛选下没有题目</h3>
+          <p class="muted">${state.view === 'wrong' ? '太棒了！错题本已经清空。' : '切换上方筛选条件或去其他章节看看吧。'}</p>
+          <button class="btn btn-primary" id="btnBackDash">返回全书总览</button>
+        </div>`;
+    } else {
+      const rec = progress.answers[q.id];
+      const isRecite = progress.studyMode === 'recite';
+      const revealed = isRecite || !!rec;
+      const isCorrect = rec ? rec.choice === q.answer : false;
+      const isStar = !!progress.starred[q.id];
+
+      const optionsHtml = q.options
+        .map((opt, i) => {
+          const letter = LETTERS[i];
+          let cls = 'option-btn';
+          if (revealed) {
+            if (letter === q.answer) cls += ' correct';
+            else if (rec && rec.choice === letter) cls += ' wrong';
+          }
+          return `
+            <button class="${cls}" data-letter="${letter}" ${revealed && !isRecite ? 'disabled' : ''}>
+              <span class="option-key">${letter}</span>
+              <span>${esc(opt)}</span>
+            </button>`;
+        })
+        .join('');
+
+      const expHtml = revealed
+        ? `
+        <div class="explanation-box ${rec && !isCorrect ? 'is-wrong' : ''}">
+          <div class="exp-head">
+            <span>${
+              isRecite
+                ? `正确答案：${q.answer}`
+                : isCorrect
+                ? `回答正确！答案：${q.answer}`
+                : `回答错误 · 你选了 ${rec.choice}，正确答案：${q.answer}`
+            }</span>
+            ${rec && !isRecite ? `<button class="btn btn-ghost btn-xs" id="btnRedoOne">重做本题</button>` : ''}
+          </div>
+          <div class="exp-body">${esc(q.explanation || '暂无解析')}</div>
+        </div>`
+        : '';
+
+      const sheetHtml = list
+        .map((item, idx) => {
+          const r = progress.answers[item.id];
+          let cls = 'sheet-num';
+          if (idx === state.currentIdx) cls += ' current';
+          if (r) cls += r.choice === item.answer ? ' done-ok' : ' done-err';
+          return `<button class="${cls}" data-idx="${idx}">${idx + 1}</button>`;
+        })
+        .join('');
+
+      bodyHtml = `
+        <div class="quiz-layout">
+          <article class="question-card">
+            <div class="q-meta">
+              <div class="q-badges">
+                <span class="badge ${q.type === 'A2' ? 'badge-a2' : 'badge-a1'}">${q.type}型题</span>
+                <span class="badge badge-tag">${esc(q.tag || '高频考点')}</span>
+                ${!isChapter ? `<span class="badge badge-tag">第${q._chapterNum}章 · ${esc(q._chapterTitle)}</span>` : ''}
+                ${q.corrected ? `<span class="badge badge-fix" title="原题库答案存在错误，已按人卫第10版教材修正">已医学勘误</span>` : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="muted">${state.currentIdx + 1} / ${list.length}</span>
+                <button class="btn btn-ghost btn-sm" id="btnStar" title="收藏题目 (S)">${isStar ? '★ 已收藏' : '☆ 收藏'}</button>
+              </div>
+            </div>
+
+            <div class="q-stem">${esc(q.stem)}</div>
+            <div class="options-list" id="optionsList">${optionsHtml}</div>
+            ${expHtml}
+
+            <div class="q-footer">
+              <button class="btn btn-outline" id="btnPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>← 上一题</button>
+              <span class="shortcut-hint">快捷键：A-E / 1-5 选答 · ←/→ 切题 · S 收藏</span>
+              <button class="btn btn-primary" id="btnNext" ${state.currentIdx >= list.length - 1 ? 'disabled' : ''}>下一题 →</button>
+            </div>
+          </article>
+
+          <aside class="sheet-card">
+            <div class="sheet-title">
+              <span>答题卡</span>
+              ${isChapter ? `<button class="btn btn-ghost btn-xs" id="btnResetChapter">重置本章</button>` : ''}
+            </div>
+            <div class="sheet-grid" id="sheetGrid">${sheetHtml}</div>
+          </aside>
+        </div>`;
+    }
+
+    mainEl.innerHTML = `
+      <div class="quiz-header">
+        <div class="quiz-title-wrap">
+          <h1>${esc(titleMap[state.view] || '')}</h1>
+          <p>${esc(subMap[state.view] || '')}</p>
+        </div>
+        <div class="toolbar-controls">
+          ${filterHtml}
+          <div class="segmented" id="modeSeg">
+            <button class="seg-btn ${progress.studyMode === 'quiz' ? 'active' : ''}" data-m="quiz">刷题模式</button>
+            <button class="seg-btn ${progress.studyMode === 'recite' ? 'active' : ''}" data-m="recite">背题模式</button>
+          </div>
+        </div>
+      </div>
+      ${keyPointsHtml}
+      ${bodyHtml}
+    `;
+
+    // Bind events
+    document.getElementById('btnToggleKP')?.addEventListener('click', () => {
+      state.showKeyPoints = !state.showKeyPoints;
+      renderQuizView();
+    });
+
+    document.querySelectorAll('#filterSeg .seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.filterType = b.dataset.f;
+        state.currentIdx = 0;
+        renderQuizView();
+      });
+    });
+
+    document.querySelectorAll('#modeSeg .seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        progress.studyMode = b.dataset.m;
+        saveProgress();
+        renderQuizView();
+      });
+    });
+
+    document.getElementById('btnBackDash')?.addEventListener('click', () => {
+      state.view = 'dashboard';
+      render();
+    });
+
+    if (q) {
+      document.querySelectorAll('#optionsList .option-btn').forEach((btn) => {
+        btn.addEventListener('click', () => handleSelectOption(q, btn.dataset.letter));
+      });
+      document.getElementById('btnStar')?.addEventListener('click', () => toggleStar(q.id));
+      document.getElementById('btnRedoOne')?.addEventListener('click', () => {
+        delete progress.answers[q.id];
+        saveProgress();
+        updateSidebar();
+        renderQuizView();
+      });
+      document.getElementById('btnPrev')?.addEventListener('click', () => {
+        if (state.currentIdx > 0) {
+          state.currentIdx--;
+          renderQuizView();
+        }
+      });
+      document.getElementById('btnNext')?.addEventListener('click', () => {
+        if (state.currentIdx < list.length - 1) {
+          state.currentIdx++;
+          renderQuizView();
+        }
+      });
+      document.querySelectorAll('#sheetGrid .sheet-num').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.currentIdx = Number(b.dataset.idx);
+          renderQuizView();
+        });
+      });
+      document.getElementById('btnResetChapter')?.addEventListener('click', () => {
+        if (!ch) return;
+        ch.questions.forEach((item) => delete progress.answers[item.id]);
+        saveProgress();
+        state.currentIdx = 0;
+        updateSidebar();
+        renderQuizView();
+        showToast(`已重置第 ${ch.num} 章答题记录`);
+      });
+    }
+  }
+
+  function handleSelectOption(q, letter) {
+    if (progress.studyMode === 'recite') return;
+    if (progress.answers[q.id]) return;
+    progress.answers[q.id] = { choice: letter, ts: Date.now() };
+    saveProgress();
+    updateSidebar();
+    renderQuizView();
+  }
+
+  function toggleStar(qId) {
+    if (progress.starred[qId]) delete progress.starred[qId];
+    else progress.starred[qId] = true;
+    saveProgress();
+    updateSidebar();
+    if (state.view === 'exam') renderExamView();
+    else renderQuizView();
+  }
+
+  // Search view
+  function highlight(text, kw) {
+    const safe = esc(text);
+    if (!kw) return safe;
+    const escapedKw = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return safe.replace(new RegExp(escapedKw, 'gi'), (m) => `<mark>${m}</mark>`);
+  }
+
+  function renderSearchView() {
+    const kw = state.searchQuery.trim();
+    const lower = kw.toLowerCase();
+    const matched = ALL_QUESTIONS.filter(
+      (q) =>
+        q.stem.toLowerCase().includes(lower) ||
+        (q.tag || '').toLowerCase().includes(lower) ||
+        (q.explanation || '').toLowerCase().includes(lower) ||
+        q.options.some((o) => o.toLowerCase().includes(lower))
+    );
+
+    mainEl.innerHTML = `
+      <div class="quiz-header">
+        <div class="quiz-title-wrap">
+          <h1>搜索结果：“${esc(kw)}”</h1>
+          <p>在全书 ${ALL_QUESTIONS.length} 道精选母题中命中 ${matched.length} 题</p>
+        </div>
+        <button class="btn btn-outline" id="btnExitSearch">返回</button>
+      </div>
+      ${
+        matched.length === 0
+          ? `<div class="empty-state">未找到匹配题目，换个关键词试试（如：低钾、AG、休克、DIC）。</div>`
+          : matched
+              .map(
+                (q) => `
+            <div class="search-result-card" data-ch="${esc(q._chapterId)}" data-qid="${esc(q.id)}">
+              <div class="q-badges" style="margin-bottom:6px;">
+                <span class="badge ${q.type === 'A2' ? 'badge-a2' : 'badge-a1'}">${q.type}</span>
+                <span class="badge badge-tag">第${q._chapterNum}章 · ${esc(q._chapterTitle)}</span>
+                <span class="badge badge-tag">${highlight(q.tag || '', kw)}</span>
+                <span class="badge badge-a1">答案：${q.answer}</span>
+              </div>
+              <div style="font-weight:600;margin-bottom:4px;">${highlight(q.stem, kw)}</div>
+              <div class="muted">${highlight(q.explanation || '', kw)}</div>
+            </div>`
+              )
+              .join('')
+      }
+    `;
+
+    document.getElementById('btnExitSearch')?.addEventListener('click', () => {
+      searchInput.value = '';
+      clearSearchBtn.classList.add('hidden');
+      state.searchQuery = '';
+      state.view = 'dashboard';
+      render();
+    });
+
+    mainEl.querySelectorAll('.search-result-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const ch = CHAPTER_MAP[card.dataset.ch];
+        const idx = ch ? ch.questions.findIndex((x) => x.id === card.dataset.qid) : 0;
+        openChapter(card.dataset.ch, Math.max(0, idx), 'ALL');
+      });
+    });
+  }
+
+  // Exam mode
+  let examCfg = { count: 30, type: 'ALL' };
+  const examModal = document.getElementById('examModal');
+
+  function openExamModal() {
+    examModal.classList.remove('hidden');
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function startExam() {
+    examModal.classList.add('hidden');
+    let pool = ALL_QUESTIONS.slice();
+    if (examCfg.type === 'A2') pool = pool.filter((q) => q.type === 'A2');
+    else if (examCfg.type === 'UNSEEN') {
+      const priority = pool.filter((q) => !progress.answers[q.id] || progress.answers[q.id].choice !== q.answer);
+      pool = priority.length >= examCfg.count ? priority : [...shuffle(priority), ...shuffle(pool.filter((q) => !priority.includes(q)))];
+    }
+
+    const chosen = examCfg.type === 'UNSEEN' ? pool.slice(0, examCfg.count) : shuffle(pool).slice(0, Math.min(examCfg.count, pool.length));
+    if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
+    state.exam = {
+      questions: chosen,
+      answers: {},
+      startedAt: Date.now(),
+      elapsedSec: 0,
+      submitted: false,
+      timerId: null,
+    };
+    state.view = 'exam';
+    state.currentIdx = 0;
+
+    state.exam.timerId = setInterval(() => {
+      if (!state.exam || state.exam.submitted) return;
+      state.exam.elapsedSec = Math.floor((Date.now() - state.exam.startedAt) / 1000);
+      const tEl = document.getElementById('examTimer');
+      if (tEl) tEl.textContent = formatTime(state.exam.elapsedSec);
+    }, 1000);
+
+    render();
+  }
+
+  function formatTime(sec) {
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  function submitExam() {
+    if (!state.exam) return;
+    state.exam.submitted = true;
+    clearInterval(state.exam.timerId);
+    // Sync results to progress
+    state.exam.questions.forEach((q) => {
+      const choice = state.exam.answers[q.id];
+      if (choice) {
+        progress.answers[q.id] = { choice, ts: Date.now() };
+      }
+    });
+    saveProgress();
+    updateSidebar();
+    renderExamView();
+  }
+
+  function renderExamView() {
+    const ex = state.exam;
+    if (!ex) return renderDashboard();
+
+    const total = ex.questions.length;
+    const answeredCount = Object.keys(ex.answers).length;
+
+    if (ex.submitted) {
+      let correct = 0;
+      const byCh = {};
+      ex.questions.forEach((q) => {
+        if (!byCh[q._chapterId]) byCh[q._chapterId] = { num: q._chapterNum, title: q._chapterTitle, total: 0, ok: 0 };
+        byCh[q._chapterId].total++;
+        if (ex.answers[q.id] === q.answer) {
+          correct++;
+          byCh[q._chapterId].ok++;
+        }
+      });
+      const score = Math.round((correct / total) * 100);
+      const chRows = Object.values(byCh).sort((a, b) => a.num - b.num);
+      const q = ex.questions[state.currentIdx];
+      const userChoice = ex.answers[q.id];
+      const isOk = userChoice === q.answer;
+
+      mainEl.innerHTML = `
+        <section class="hero-card">
+          <div class="hero-top">
+            <div>
+              <h1 class="hero-title">模拟抽考成绩：${score} 分（${correct} / ${total}）</h1>
+              <p class="hero-sub">用时 ${formatTime(ex.elapsedSec)} · 错题已自动归入错题本，下方可逐题复盘。</p>
+            </div>
+            <div class="hero-actions">
+              <button class="btn btn-primary" id="btnExamAgain">再考一套</button>
+              <button class="btn btn-outline" id="btnExamHome">返回总览</button>
+            </div>
+          </div>
+          <div style="margin-top:12px;">
+            ${chRows
+              .map((r) => {
+                const p = Math.round((r.ok / r.total) * 100);
+                return `
+                <div class="report-bar-row">
+                  <span>第${r.num}章 ${esc(r.title)}</span>
+                  <div class="progress-bar" style="margin:0"><div class="progress-fill" style="width:${p}%"></div></div>
+                  <span style="text-align:right;font-weight:700;">${r.ok}/${r.total}</span>
+                </div>`;
+              })
+              .join('')}
+          </div>
+        </section>
+
+        <div class="quiz-layout">
+          <article class="question-card">
+            <div class="q-meta">
+              <div class="q-badges">
+                <span class="badge ${q.type === 'A2' ? 'badge-a2' : 'badge-a1'}">${q.type}</span>
+                <span class="badge badge-tag">第${q._chapterNum}章 · ${esc(q._chapterTitle)}</span>
+                <span class="badge badge-tag">${esc(q.tag || '')}</span>
+              </div>
+              <span class="muted">复盘 ${state.currentIdx + 1} / ${total}</span>
+            </div>
+            <div class="q-stem">${esc(q.stem)}</div>
+            <div class="options-list">
+              ${q.options
+                .map((opt, i) => {
+                  const l = LETTERS[i];
+                  let cls = 'option-btn';
+                  if (l === q.answer) cls += ' correct';
+                  else if (userChoice === l) cls += ' wrong';
+                  return `<button class="${cls}" disabled><span class="option-key">${l}</span><span>${esc(opt)}</span></button>`;
+                })
+                .join('')}
+            </div>
+            <div class="explanation-box ${isOk ? '' : 'is-wrong'}">
+              <div class="exp-head">${isOk ? `正确（${q.answer}）` : `错题 · 你选了 ${userChoice || '未作答'}，正确答案：${q.answer}`}</div>
+              <div class="exp-body">${esc(q.explanation || '')}</div>
+            </div>
+            <div class="q-footer">
+              <button class="btn btn-outline" id="btnExamPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>← 上一题</button>
+              <button class="btn btn-primary" id="btnExamNext" ${state.currentIdx >= total - 1 ? 'disabled' : ''}>下一题 →</button>
+            </div>
+          </article>
+          <aside class="sheet-card">
+            <div class="sheet-title"><span>复盘答题卡</span></div>
+            <div class="sheet-grid" id="examSheet">
+              ${ex.questions
+                .map((item, idx) => {
+                  const ok = ex.answers[item.id] === item.answer;
+                  return `<button class="sheet-num ${idx === state.currentIdx ? 'current' : ''} ${ok ? 'done-ok' : 'done-err'}" data-idx="${idx}">${idx + 1}</button>`;
+                })
+                .join('')}
+            </div>
+          </aside>
+        </div>
+      `;
+
+      document.getElementById('btnExamAgain')?.addEventListener('click', openExamModal);
+      document.getElementById('btnExamHome')?.addEventListener('click', () => {
+        state.exam = null;
+        state.view = 'dashboard';
+        render();
+      });
+      document.getElementById('btnExamPrev')?.addEventListener('click', () => {
+        if (state.currentIdx > 0) { state.currentIdx--; renderExamView(); }
+      });
+      document.getElementById('btnExamNext')?.addEventListener('click', () => {
+        if (state.currentIdx < total - 1) { state.currentIdx++; renderExamView(); }
+      });
+      document.querySelectorAll('#examSheet .sheet-num').forEach((b) => {
+        b.addEventListener('click', () => { state.currentIdx = Number(b.dataset.idx); renderExamView(); });
+      });
+      return;
+    }
+
+    // Active exam
+    const q = ex.questions[state.currentIdx];
+    const picked = ex.answers[q.id];
+
+    mainEl.innerHTML = `
+      <div class="quiz-header">
+        <div class="quiz-title-wrap">
+          <h1>全书模拟抽考（已答 ${answeredCount}/${total}）</h1>
+          <p>用时：<strong id="examTimer">${formatTime(ex.elapsedSec)}</strong> · 交卷后统一公布分数与解析</p>
+        </div>
+        <div class="toolbar-controls">
+          <button class="btn btn-primary" id="btnSubmitExam">交卷评分</button>
+        </div>
+      </div>
+
+      <div class="quiz-layout">
+        <article class="question-card">
+          <div class="q-meta">
+            <div class="q-badges">
+              <span class="badge ${q.type === 'A2' ? 'badge-a2' : 'badge-a1'}">${q.type}型题</span>
+              <span class="badge badge-tag">第${q._chapterNum}章 · ${esc(q._chapterTitle)}</span>
+            </div>
+            <span class="muted">${state.currentIdx + 1} / ${total}</span>
+          </div>
+          <div class="q-stem">${esc(q.stem)}</div>
+          <div class="options-list" id="examOptions">
+            ${q.options
+              .map((opt, i) => {
+                const l = LETTERS[i];
+                return `<button class="option-btn ${picked === l ? 'selected' : ''}" data-letter="${l}"><span class="option-key">${l}</span><span>${esc(opt)}</span></button>`;
+              })
+              .join('')}
+          </div>
+          <div class="q-footer">
+            <button class="btn btn-outline" id="btnExamPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>← 上一题</button>
+            <button class="btn btn-primary" id="btnExamNext" ${state.currentIdx >= total - 1 ? 'disabled' : ''}>下一题 →</button>
+          </div>
+        </article>
+
+        <aside class="sheet-card">
+          <div class="sheet-title"><span>考卷答题卡</span></div>
+          <div class="sheet-grid" id="examSheet">
+            ${ex.questions
+              .map((item, idx) => {
+                const done = !!ex.answers[item.id];
+                return `<button class="sheet-num ${idx === state.currentIdx ? 'current' : ''} ${done ? 'done-ans' : ''}" data-idx="${idx}">${idx + 1}</button>`;
+              })
+              .join('')}
+          </div>
+        </aside>
+      </div>
+    `;
+
+    document.querySelectorAll('#examOptions .option-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        ex.answers[q.id] = b.dataset.letter;
+        renderExamView();
+      });
+    });
+    document.getElementById('btnExamPrev')?.addEventListener('click', () => {
+      if (state.currentIdx > 0) { state.currentIdx--; renderExamView(); }
+    });
+    document.getElementById('btnExamNext')?.addEventListener('click', () => {
+      if (state.currentIdx < total - 1) { state.currentIdx++; renderExamView(); }
+    });
+    document.querySelectorAll('#examSheet .sheet-num').forEach((b) => {
+      b.addEventListener('click', () => { state.currentIdx = Number(b.dataset.idx); renderExamView(); });
+    });
+    document.getElementById('btnSubmitExam')?.addEventListener('click', () => {
+      const unanswered = total - Object.keys(ex.answers).length;
+      if (unanswered > 0 && !confirm(`还有 ${unanswered} 题未作答，确定现在交卷吗？`)) return;
+      submitExam();
+    });
+  }
+
+  function render() {
+    updateSidebar();
+    if (state.view === 'dashboard') renderDashboard();
+    else if (state.view === 'search') renderSearchView();
+    else if (state.view === 'exam') renderExamView();
+    else renderQuizView();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  // Global bindings
+  document.getElementById('btnHome').addEventListener('click', () => {
+    state.view = 'dashboard';
+    render();
+  });
+
+  document.getElementById('btnThemeToggle').addEventListener('click', () => {
+    progress.theme = progress.theme === 'dark' ? 'light' : 'dark';
+    saveProgress();
+    applyTheme();
+  });
+
+  document.getElementById('btnSidebarToggle').addEventListener('click', () => {
+    sidebarEl.classList.toggle('open');
+    backdropEl.classList.toggle('hidden');
+  });
+  backdropEl.addEventListener('click', closeMobileSidebar);
+
+  document.querySelectorAll('#globalNav .nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const v = btn.dataset.view;
+      if (v === 'dashboard') {
+        state.view = 'dashboard';
+        render();
+      } else {
+        openCollection(v);
+      }
+      closeMobileSidebar();
+    });
+  });
+
+  searchInput.addEventListener('input', () => {
+    const val = searchInput.value;
+    clearSearchBtn.classList.toggle('hidden', !val);
+    state.searchQuery = val;
+    if (val.trim()) {
+      state.view = 'search';
+      render();
+    } else if (state.view === 'search') {
+      state.view = 'dashboard';
+      render();
+    }
+  });
+
+  clearSearchBtn.addEventListener('click', () => {
+    searchInput.value = '';
+    clearSearchBtn.classList.add('hidden');
+    state.searchQuery = '';
+    state.view = 'dashboard';
+    render();
+  });
+
+  // Exam modal events
+  document.getElementById('btnExamQuick').addEventListener('click', openExamModal);
+  document.querySelectorAll('[data-close="examModal"]').forEach((el) => {
+    el.addEventListener('click', () => examModal.classList.add('hidden'));
+  });
+  document.querySelectorAll('#examCountSeg .seg-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      examCfg.count = Number(b.dataset.val);
+      document.querySelectorAll('#examCountSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    });
+  });
+  document.querySelectorAll('#examTypeSeg .seg-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      examCfg.type = b.dataset.val;
+      document.querySelectorAll('#examTypeSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    });
+  });
+  document.getElementById('btnStartExam').addEventListener('click', startExam);
+
+  // Export / Import / Reset
+  document.getElementById('btnExportProgress').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(progress, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `病理生理学复习进度_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('已导出学习进度');
+  });
+
+  const fileImport = document.getElementById('fileImport');
+  document.getElementById('btnImportProgress').addEventListener('click', () => fileImport.click());
+  fileImport.addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const obj = JSON.parse(reader.result);
+        progress.answers = obj.answers || {};
+        progress.starred = obj.starred || {};
+        saveProgress();
+        render();
+        showToast('学习进度导入成功');
+      } catch {
+        showToast('导入失败：JSON 格式无效');
+      }
+    };
+    reader.readAsText(f);
+    fileImport.value = '';
+  });
+
+  document.getElementById('btnResetAll').addEventListener('click', () => {
+    if (!confirm('确定要清空所有答题记录和收藏吗？')) return;
+    progress.answers = {};
+    progress.starred = {};
+    saveProgress();
+    render();
+    showToast('已清空所有进度');
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (!examModal.classList.contains('hidden')) return;
+
+    if (state.view === 'exam' && state.exam && !state.exam.submitted) {
+      const q = state.exam.questions[state.currentIdx];
+      if (!q) return;
+      const k = e.key.toUpperCase();
+      if (LETTERS.includes(k)) { state.exam.answers[q.id] = k; renderExamView(); }
+      else if (['1', '2', '3', '4', '5'].includes(e.key)) { state.exam.answers[q.id] = LETTERS[Number(e.key) - 1]; renderExamView(); }
+      else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+        if (state.currentIdx < state.exam.questions.length - 1) { state.currentIdx++; renderExamView(); }
+      } else if (e.key === 'ArrowLeft') {
+        if (state.currentIdx > 0) { state.currentIdx--; renderExamView(); }
+      }
+      return;
+    }
+
+    if (['chapter', 'wrong', 'starred', 'a2only'].includes(state.view)) {
+      const list = getCurrentList();
+      const q = list[state.currentIdx];
+      if (!q) return;
+      const k = e.key.toUpperCase();
+      if (LETTERS.includes(k)) handleSelectOption(q, k);
+      else if (['1', '2', '3', '4', '5'].includes(e.key)) handleSelectOption(q, LETTERS[Number(e.key) - 1]);
+      else if (k === 'S') toggleStar(q.id);
+      else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+        if (state.currentIdx < list.length - 1) { state.currentIdx++; renderQuizView(); }
+      } else if (e.key === 'ArrowLeft') {
+        if (state.currentIdx > 0) { state.currentIdx--; renderQuizView(); }
+      }
+    }
+  });
+
+  applyTheme();
+  render();
+})();
