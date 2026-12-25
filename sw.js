@@ -1,4 +1,4 @@
-const CACHE_NAME = 'med-review-v2';
+const CACHE_NAME = 'med-review-v3';
 const ASSETS = ['./', './index.html', './styles.css', './data.js', './app.js', './manifest.json'];
 
 self.addEventListener('install', (e) => {

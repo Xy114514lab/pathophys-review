@@ -853,6 +853,18 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 2px; border-radi
   --primary-soft: rgba(129, 140, 248, 0.16);
 }
 
+[data-subject="pharma"] {
+  --primary: #d97706;
+  --primary-hover: #b45309;
+  --primary-soft: rgba(217, 119, 6, 0.12);
+}
+
+[data-theme="dark"][data-subject="pharma"] {
+  --primary: #fbbf24;
+  --primary-hover: #f59e0b;
+  --primary-soft: rgba(251, 191, 36, 0.16);
+}
+
 .subject-switcher {
   display: inline-flex;
   align-items: center;
@@ -886,8 +898,8 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 2px; border-radi
 .mobile-subject-wrap { display: none; }
 .subject-switcher-mobile {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
 }
 .subject-switcher-mobile .subj-pill {
   border: 1px solid var(--border);
