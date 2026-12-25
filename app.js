@@ -38,6 +38,7 @@
           lastSubject: parsed.lastSubject || SUBJECTS[0].id,
           lastChapterBySubj: parsed.lastChapterBySubj || (parsed.lastChapter ? { pathophys: parsed.lastChapter } : {}),
           studyMode: parsed.studyMode || 'quiz',
+          autoNext: !!parsed.autoNext,
         };
       }
     } catch {}
@@ -48,6 +49,7 @@
       lastSubject: SUBJECTS[0].id,
       lastChapterBySubj: {},
       studyMode: 'quiz',
+      autoNext: false,
     };
   }
 
@@ -195,14 +197,12 @@
 
     const sw = document.getElementById('subjectSwitcher');
     const swm = document.getElementById('subjectSwitcherMobile');
-    if (sw) {
-      sw.innerHTML = html;
-      sw.querySelectorAll('.subj-pill').forEach((b) => b.addEventListener('click', () => switchSubject(b.dataset.subj)));
-    }
-    if (swm) {
-      swm.innerHTML = html;
-      swm.querySelectorAll('.subj-pill').forEach((b) => b.addEventListener('click', () => switchSubject(b.dataset.subj)));
-    }
+    const msb = document.getElementById('mobileSubjectBar');
+    [sw, swm, msb].forEach((el) => {
+      if (!el) return;
+      el.innerHTML = html;
+      el.querySelectorAll('.subj-pill').forEach((b) => b.addEventListener('click', () => switchSubject(b.dataset.subj)));
+    });
   }
 
   function updateSidebar() {
@@ -472,9 +472,13 @@
         })
         .join('');
 
+      const nextCh = isChapter && ch ? subj.chapters.find((c) => c.num === ch.num + 1) : null;
+      const pctBar = list.length ? Math.round(((state.currentIdx + 1) / list.length) * 100) : 0;
+
       bodyHtml = `
         <div class="quiz-layout">
-          <article class="question-card">
+          <article class="question-card" id="questionCard">
+            <div class="q-top-bar"><div class="q-top-bar-fill" style="width:${pctBar}%"></div></div>
             <div class="q-meta">
               <div class="q-badges">
                 <span class="badge ${q.type === 'A2' ? 'badge-a2' : 'badge-a1'}">${q.type}型题</span>
@@ -494,8 +498,12 @@
 
             <div class="q-footer">
               <button class="btn btn-outline" id="btnPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>← 上一题</button>
-              <span class="shortcut-hint">快捷键：A-E / 1-5 选答 · ←/→ 切题 · S 收藏</span>
-              <button class="btn btn-primary" id="btnNext" ${state.currentIdx >= list.length - 1 ? 'disabled' : ''}>下一题 →</button>
+              <span class="shortcut-hint">A-E / 1-5 选答 · ←/→ 切题 · 手机左右滑切题</span>
+              ${
+                state.currentIdx >= list.length - 1 && nextCh
+                  ? `<button class="btn btn-primary" id="btnNextChapter">下一章：第${nextCh.num}章 →</button>`
+                  : `<button class="btn btn-primary" id="btnNext" ${state.currentIdx >= list.length - 1 ? 'disabled' : ''}>下一题 →</button>`
+              }
             </div>
           </article>
 
@@ -517,6 +525,7 @@
         </div>
         <div class="toolbar-controls">
           ${filterHtml}
+          <button class="toggle-chip ${progress.autoNext ? 'on' : ''}" id="btnAutoNext" title="答对后自动滑入下一题">答对自动切题：${progress.autoNext ? '开' : '关'}</button>
           <div class="segmented" id="modeSeg">
             <button class="seg-btn ${progress.studyMode === 'quiz' ? 'active' : ''}" data-m="quiz">刷题模式</button>
             <button class="seg-btn ${progress.studyMode === 'recite' ? 'active' : ''}" data-m="recite">背题模式</button>
@@ -538,6 +547,13 @@
         state.currentIdx = 0;
         renderQuizView();
       });
+    });
+
+    document.getElementById('btnAutoNext')?.addEventListener('click', () => {
+      progress.autoNext = !progress.autoNext;
+      saveProgress();
+      renderQuizView();
+      showToast(progress.autoNext ? '已开启：答对自动切换下一题' : '已关闭自动切题');
     });
 
     document.querySelectorAll('#modeSeg .seg-btn').forEach((b) => {
@@ -576,6 +592,27 @@
           renderQuizView();
         }
       });
+      document.getElementById('btnNextChapter')?.addEventListener('click', () => {
+        const nextCh = ch ? subj.chapters.find((c) => c.num === ch.num + 1) : null;
+        if (nextCh) openChapter(nextCh.id);
+      });
+      // Touch swipe left/right on mobile question card
+      const cardEl = document.getElementById('questionCard');
+      if (cardEl) {
+        let sx = 0, sy = 0;
+        cardEl.addEventListener('touchstart', (e) => {
+          sx = e.changedTouches[0].clientX;
+          sy = e.changedTouches[0].clientY;
+        }, { passive: true });
+        cardEl.addEventListener('touchend', (e) => {
+          const dx = e.changedTouches[0].clientX - sx;
+          const dy = e.changedTouches[0].clientY - sy;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            if (dx < 0 && state.currentIdx < list.length - 1) { state.currentIdx++; renderQuizView(); }
+            else if (dx > 0 && state.currentIdx > 0) { state.currentIdx--; renderQuizView(); }
+          }
+        }, { passive: true });
+      }
       document.querySelectorAll('#sheetGrid .sheet-num').forEach((b) => {
         b.addEventListener('click', () => {
           state.currentIdx = Number(b.dataset.idx);
@@ -594,6 +631,7 @@
     }
   }
 
+  let autoNextTimer = null;
   function handleSelectOption(q, letter) {
     if (progress.studyMode === 'recite') return;
     if (progress.answers[q.id]) return;
@@ -601,6 +639,16 @@
     saveProgress();
     updateSidebar();
     renderQuizView();
+    if (progress.autoNext && letter === q.answer) {
+      clearTimeout(autoNextTimer);
+      autoNextTimer = setTimeout(() => {
+        const list = getCurrentList();
+        if (['chapter', 'wrong', 'starred', 'a2only'].includes(state.view) && state.currentIdx < list.length - 1) {
+          state.currentIdx++;
+          renderQuizView();
+        }
+      }, 650);
+    }
   }
 
   function toggleStar(qId) {
@@ -1018,15 +1066,140 @@
   });
   document.getElementById('btnStartExam').addEventListener('click', startExam);
 
+  // Memory sync (one-click extract & import across browsers)
+  const syncModal = document.getElementById('syncModal');
+  const syncExportText = document.getElementById('syncExportText');
+  const syncImportText = document.getElementById('syncImportText');
+  const syncSummary = document.getElementById('syncSummary');
+  let syncImportMode = 'merge';
+
+  function encodeMemoryCode() {
+    const compactAnswers = {};
+    Object.entries(progress.answers || {}).forEach(([qid, rec]) => {
+      if (rec && rec.choice) compactAnswers[qid] = rec.choice;
+    });
+    const compactStarred = Object.keys(progress.starred || {}).filter((k) => progress.starred[k]);
+    const payload = { v: 1, a: compactAnswers, s: compactStarred };
+    const json = JSON.stringify(payload);
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    bytes.forEach((b) => (bin += String.fromCharCode(b)));
+    return 'MED1:' + btoa(bin);
+  }
+
+  function decodeMemoryPayload(rawStr) {
+    const text = (rawStr || '').trim();
+    if (!text) throw new Error('EMPTY');
+    if (text.startsWith('MED1:')) {
+      const b64 = text.slice(5).replace(/\s+/g, '');
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const obj = JSON.parse(new TextDecoder().decode(bytes));
+      const answers = {};
+      Object.entries(obj.a || {}).forEach(([qid, choice]) => {
+        if (choice) answers[qid] = { choice: String(choice).toUpperCase(), ts: Date.now() };
+      });
+      const starred = {};
+      (obj.s || []).forEach((qid) => { starred[qid] = true; });
+      return { answers, starred };
+    }
+    const obj = JSON.parse(text);
+    const answers = {};
+    Object.entries(obj.answers || obj.a || {}).forEach(([qid, rec]) => {
+      const choice = typeof rec === 'string' ? rec : rec && rec.choice;
+      if (choice) answers[qid] = { choice: String(choice).toUpperCase(), ts: (rec && rec.ts) || Date.now() };
+    });
+    const starred = {};
+    if (Array.isArray(obj.s)) obj.s.forEach((qid) => (starred[qid] = true));
+    else Object.entries(obj.starred || {}).forEach(([qid, v]) => { if (v) starred[qid] = true; });
+    return { answers, starred };
+  }
+
+  function applyImportedMemory(decoded, mode) {
+    if (mode === 'replace') {
+      progress.answers = decoded.answers;
+      progress.starred = decoded.starred;
+    } else {
+      progress.answers = { ...(progress.answers || {}), ...decoded.answers };
+      progress.starred = { ...(progress.starred || {}), ...decoded.starred };
+    }
+    saveProgress();
+    render();
+    updateSyncSummary();
+    const ansCnt = Object.keys(decoded.answers).length;
+    const starCnt = Object.keys(decoded.starred).length;
+    showToast(`记忆导入成功（${mode === 'replace' ? '覆盖' : '合并'}：${ansCnt} 道答题，${starCnt} 道收藏）`);
+  }
+
+  function updateSyncSummary() {
+    if (!syncSummary) return;
+    let totalDone = 0;
+    let totalWrong = 0;
+    const parts = SUBJECTS.map((s) => {
+      const st = getStats(s._allQuestions);
+      totalDone += st.done;
+      totalWrong += st.wrong;
+      return `<span><strong>${esc(s.name)}</strong> ${st.done}/${st.total}（错${st.wrong}）</span>`;
+    });
+    const totalStar = Object.keys(progress.starred || {}).filter((k) => progress.starred[k]).length;
+    syncSummary.innerHTML = `<span>总已刷 <strong>${totalDone}</strong> 题 · 错题 <strong>${totalWrong}</strong> · 收藏 <strong>${totalStar}</strong></span>` + parts.join('');
+  }
+
+  function openSyncModal() {
+    updateSyncSummary();
+    syncExportText.value = encodeMemoryCode();
+    syncImportText.value = '';
+    syncModal.classList.remove('hidden');
+  }
+
+  document.getElementById('btnSyncOpen')?.addEventListener('click', openSyncModal);
+  document.querySelectorAll('[data-close="syncModal"]').forEach((el) => {
+    el.addEventListener('click', () => syncModal.classList.add('hidden'));
+  });
+  document.querySelectorAll('#syncModeSeg .seg-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      syncImportMode = b.dataset.val;
+      document.querySelectorAll('#syncModeSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    });
+  });
+  document.getElementById('btnExtractCopy')?.addEventListener('click', async () => {
+    const code = encodeMemoryCode();
+    syncExportText.value = code;
+    syncExportText.select();
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('已一键提取并复制记忆口令码！');
+    } catch {
+      document.execCommand('copy');
+      showToast('已生成记忆口令码（可长按/Ctrl+C复制）');
+    }
+  });
+  document.getElementById('btnDownloadJson')?.addEventListener('click', () => {
+    document.getElementById('btnExportProgress').click();
+  });
+  document.getElementById('btnImportFromFile')?.addEventListener('click', () => {
+    document.getElementById('fileImport').click();
+  });
+  document.getElementById('btnApplyImport')?.addEventListener('click', () => {
+    try {
+      const decoded = decodeMemoryPayload(syncImportText.value);
+      applyImportedMemory(decoded, syncImportMode);
+      syncModal.classList.add('hidden');
+    } catch {
+      showToast('导入失败：请检查粘贴的记忆口令码或 JSON 是否完整');
+    }
+  });
+
   document.getElementById('btnExportProgress').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(progress, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `医学复习进度_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `医学复习记忆_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('已导出全部学科学习进度');
+    showToast('已导出全部学科学习记忆文件');
   });
 
   const fileImport = document.getElementById('fileImport');
@@ -1037,14 +1210,11 @@
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const obj = JSON.parse(reader.result);
-        progress.answers = obj.answers || {};
-        progress.starred = obj.starred || {};
-        saveProgress();
-        render();
-        showToast('学习进度导入成功');
+        const decoded = decodeMemoryPayload(reader.result);
+        applyImportedMemory(decoded, syncImportMode);
+        syncModal?.classList.add('hidden');
       } catch {
-        showToast('导入失败：JSON 格式无效');
+        showToast('导入失败：文件格式无效');
       }
     };
     reader.readAsText(f);

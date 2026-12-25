@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>医学核心复习 · 病生 & 微生物 & 药理</title>
+  <title>医学核心复习 · 病生 & 微生物 & 药理 & 局解</title>
   <meta name="theme-color" content="#0d9488" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -35,10 +35,14 @@
       </div>
 
       <div class="topbar-right">
+        <button id="btnSyncOpen" class="btn btn-outline btn-sm" title="提取或导入学习记忆，跨浏览器同步进度与错题本">记忆同步</button>
         <button id="btnExamQuick" class="btn btn-primary btn-sm">模拟抽考</button>
         <button id="btnThemeToggle" class="icon-btn" title="切换深色/浅色模式" aria-label="切换主题">◐</button>
       </div>
     </header>
+
+    <!-- 移动端常驻学科切换条 -->
+    <div class="mobile-subject-bar" id="mobileSubjectBar" role="tablist" aria-label="移动端学科切换"></div>
 
     <div class="workspace">
       <!-- 左侧章节导航 -->
@@ -125,6 +129,47 @@
       <div class="modal-footer">
         <button class="btn btn-ghost" data-close="examModal">取消</button>
         <button id="btnStartExam" class="btn btn-primary">立即开考</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 记忆同步弹窗 -->
+  <div id="syncModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="syncModal"></div>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>跨浏览器记忆同步（进度 · 错题本 · 收藏）</h3>
+        <button class="icon-btn" data-close="syncModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="sync-summary" id="syncSummary"></div>
+
+        <div class="sync-block">
+          <div class="sync-block-head">
+            <strong>1. 一键提取当前记忆</strong>
+            <div style="display:flex;gap:6px;">
+              <button id="btnExtractCopy" class="btn btn-primary btn-sm">一键提取并复制</button>
+              <button id="btnDownloadJson" class="btn btn-outline btn-sm">下载文件</button>
+            </div>
+          </div>
+          <p class="muted" style="margin:4px 0 8px;">复制下面的记忆口令码，发到微信/备忘录或另一台设备浏览器里粘贴即可同步全部四科进度与错题本。</p>
+          <textarea id="syncExportText" class="sync-textarea" rows="3" readonly placeholder="点击上方「一键提取并复制」生成记忆口令码..."></textarea>
+        </div>
+
+        <div class="sync-block" style="margin-top:14px;">
+          <div class="sync-block-head">
+            <strong>2. 一键导入其他浏览器记忆</strong>
+            <div class="segmented" id="syncModeSeg">
+              <button type="button" class="seg-btn active" data-val="merge">智能合并</button>
+              <button type="button" class="seg-btn" data-val="replace">完全覆盖</button>
+            </div>
+          </div>
+          <textarea id="syncImportText" class="sync-textarea" rows="3" placeholder="在此粘贴 MED1:... 记忆口令码，或 JSON 备份内容..."></textarea>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px;">
+            <button id="btnImportFromFile" class="btn btn-ghost btn-sm">从 JSON 文件导入</button>
+            <button id="btnApplyImport" class="btn btn-primary btn-sm">一键导入记忆</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
