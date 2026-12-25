@@ -1,5 +1,5 @@
-const CACHE_NAME = 'med-review-v11';
-const ASSETS = ['./', './index.html', './styles.css?v=11', './data.js?v=11', './app.js?v=11', './manifest.json'];
+const CACHE_NAME = 'med-review-v12';
+const ASSETS = ['./', './index.html', './styles.css?v=12', './data.js?v=12', './app.js?v=12', './manifest.json'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

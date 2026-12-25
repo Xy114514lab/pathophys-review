@@ -143,6 +143,8 @@
   let syncLastTime = 0;
   let sseSource = null;
   let pushTimer = null;
+  let pollTimer = null;
+  let lastRemoteVersion = 0;
 
   function setSyncIndicator(online) {
     syncOnline = online;
@@ -154,9 +156,37 @@
     const statusEl = document.getElementById('tailnetStatusText');
     if (statusEl) {
       statusEl.innerHTML = online
-        ? `<span style="color:var(--success);font-weight:700;">● Tailnet 实时同步已连接</span>${syncLastTime ? ` · 最近同步 ${new Date(syncLastTime).toLocaleTimeString()}` : ''}`
-        : `<span class="muted">○ 离线本地模式（已自动存本地，连回 Tailnet 后自动双向合并）</span>`;
+        ? `<span style="color:var(--success);font-weight:700;">● Tailnet 实时同步已连接</span>${syncLastTime ? ` · ${new Date(syncLastTime).toLocaleTimeString()}` : ''}`
+        : `<span class="muted">○ 离线本地模式（已自动存本地，连回 Tailnet 自动同步）</span>`;
     }
+  }
+
+  function startFallbackPoll() {
+    if (pollTimer) return;
+    pollTimer = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const resp = await fetch(`${getSyncBase()}/api/health`, { mode: 'cors', cache: 'no-store' });
+        if (!resp.ok) throw new Error('err');
+        const h = await resp.json();
+        syncLastTime = Date.now();
+        setSyncIndicator(true);
+        if (h.version && h.version > lastRemoteVersion) {
+          const r2 = await fetch(`${getSyncBase()}/api/memory`, { mode: 'cors', cache: 'no-store' });
+          if (r2.ok) {
+            const m = await r2.json();
+            lastRemoteVersion = Number(m.version || 0);
+            mergeRemoteIntoLocal(m);
+          }
+        }
+      } catch {
+        setSyncIndicator(false);
+      }
+    }, 3000);
+  }
+
+  function stopFallbackPoll() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
 
   function isStarredActive(val) {
@@ -227,6 +257,7 @@
         });
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const data = await resp.json();
+        lastRemoteVersion = Number(data.version || lastRemoteVersion);
         syncLastTime = Date.now();
         setSyncIndicator(true);
         mergeRemoteIntoLocal(data);
@@ -244,6 +275,7 @@
       const es = new EventSource(`${getSyncBase()}/api/events`);
       sseSource = es;
       es.onopen = () => {
+        stopFallbackPoll();
         syncLastTime = Date.now();
         setSyncIndicator(true);
         pushToTailnet(true);
@@ -251,6 +283,7 @@
       es.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
+          lastRemoteVersion = Number(msg.version || lastRemoteVersion);
           syncLastTime = Date.now();
           setSyncIndicator(true);
           if (msg.origin && msg.origin === CLIENT_ID) return;
@@ -258,13 +291,13 @@
         } catch {}
       };
       es.onerror = () => {
-        setSyncIndicator(false);
         try { es.close(); } catch {}
         sseSource = null;
-        setTimeout(connectTailnetSSE, 12000);
+        startFallbackPoll();
+        setTimeout(connectTailnetSSE, 15000);
       };
     } catch {
-      setSyncIndicator(false);
+      startFallbackPoll();
     }
   }
 
