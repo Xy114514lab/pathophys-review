@@ -1,5 +1,5 @@
-const CACHE_NAME = 'med-review-v10';
-const ASSETS = ['./', './index.html', './styles.css?v=10', './data.js?v=10', './app.js?v=10', './manifest.json'];
+const CACHE_NAME = 'med-review-v11';
+const ASSETS = ['./', './index.html', './styles.css?v=11', './data.js?v=11', './app.js?v=11', './manifest.json'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -16,6 +16,7 @@ self.addEventListener('activate', (e) => {
 // Network-first: always get latest data when online, fall back to cache when offline
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  if (e.request.url.includes('/api/')) return;
   e.respondWith(
     fetch(e.request, { cache: 'no-cache' })
       .then((resp) => {

@@ -352,6 +352,7 @@ svg { width: 17px; height: 17px; flex-shrink: 0; display: block; }
 .btn-xs { padding: 4px 8px; font-size: 0.75rem; border-radius: 7px; }
 
 .icon-btn {
+  position: relative;
   width: 34px;
   height: 34px;
   border-radius: 9px;
@@ -362,6 +363,32 @@ svg { width: 17px; height: 17px; flex-shrink: 0; display: block; }
   display: grid;
   place-items: center;
   transition: all 0.18s var(--ease);
+}
+.sync-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--surface);
+  background: var(--text-muted);
+}
+.sync-dot.online {
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success);
+}
+.sync-tailnet-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
 }
 .icon-btn:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 .icon-btn:active { transform: scale(0.93); }

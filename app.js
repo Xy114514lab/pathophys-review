@@ -5,6 +5,8 @@
   const IDB_NAME = 'med_review_store';
   const IDB_STORE = 'kv';
   const OPFS_FILE = 'med_review_memory.json';
+  const TAILNET_SYNC_URL = 'https://xsz-20240115rhe.tail7f286f.ts.net:8790';
+  const CLIENT_ID = 'c_' + Math.random().toString(36).slice(2, 10);
   const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
   // Request persistent storage so mobile Safari/Chrome won't evict local data
@@ -130,7 +132,77 @@
   let progress = loadProgress();
   if (!SUBJECT_MAP[progress.lastSubject] && SUBJECTS[0]) progress.lastSubject = SUBJECTS[0].id;
 
-  function saveProgress() {
+  function getSyncBase() {
+    if (location.hostname === 'xsz-20240115rhe.tail7f286f.ts.net' || location.hostname === '100.65.250.27' || location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+      return location.origin;
+    }
+    return TAILNET_SYNC_URL;
+  }
+
+  let syncOnline = false;
+  let syncLastTime = 0;
+  let sseSource = null;
+  let pushTimer = null;
+
+  function setSyncIndicator(online) {
+    syncOnline = online;
+    const dot = document.getElementById('syncStatusDot');
+    if (dot) {
+      dot.classList.toggle('online', online);
+      dot.classList.toggle('offline', !online);
+    }
+    const statusEl = document.getElementById('tailnetStatusText');
+    if (statusEl) {
+      statusEl.innerHTML = online
+        ? `<span style="color:var(--success);font-weight:700;">● Tailnet 实时同步已连接</span>${syncLastTime ? ` · 最近同步 ${new Date(syncLastTime).toLocaleTimeString()}` : ''}`
+        : `<span class="muted">○ 离线本地模式（已自动存本地，连回 Tailnet 后自动双向合并）</span>`;
+    }
+  }
+
+  function isStarredActive(val) {
+    return typeof val === 'object' && val !== null ? !!val.v : !!val;
+  }
+
+  function mergeRemoteIntoLocal(remote) {
+    if (!remote || typeof remote !== 'object') return false;
+    let changed = false;
+    const rAns = remote.answers || {};
+    const rStar = remote.starred || {};
+
+    Object.entries(rAns).forEach(([qid, rec]) => {
+      if (!rec || typeof rec !== 'object') return;
+      const rTs = Number(rec.ts || 0);
+      const cur = progress.answers[qid];
+      const curTs = cur ? Number(cur.ts || 0) : 0;
+      if (!cur || rTs > curTs) {
+        progress.answers[qid] = { choice: rec.choice || null, ts: rTs };
+        changed = true;
+      }
+    });
+
+    Object.entries(rStar).forEach(([qid, val]) => {
+      const rTs = typeof val === 'object' && val !== null ? Number(val.ts || 0) : Number(remote.updatedAt || 0);
+      const rV = isStarredActive(val);
+      const cur = progress.starred[qid];
+      const curTs = typeof cur === 'object' && cur !== null ? Number(cur.ts || 0) : 0;
+      const curV = isStarredActive(cur);
+      if (cur === undefined || rTs > curTs || (rTs === curTs && rV !== curV)) {
+        progress.starred[qid] = { v: rV, ts: rTs };
+        changed = true;
+      }
+    });
+
+    if (changed) {
+      saveLocalOnly();
+      if (state.view === 'wrong') {
+        state.wrongSnapshot = getWrong(curSubj()).slice();
+      }
+      render(false);
+    }
+    return changed;
+  }
+
+  function saveLocalOnly() {
     const jsonStr = JSON.stringify(progress);
     try { localStorage.setItem(STORAGE_KEY, jsonStr); } catch {}
     writeWindowName(jsonStr);
@@ -139,34 +211,82 @@
     writeLinkedFile(jsonStr);
   }
 
+  async function pushToTailnet(immediate = false) {
+    clearTimeout(pushTimer);
+    const run = async () => {
+      try {
+        const resp = await fetch(`${getSyncBase()}/api/memory/merge`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Client-Id': CLIENT_ID },
+          body: JSON.stringify({
+            clientId: CLIENT_ID,
+            updatedAt: Date.now(),
+            answers: progress.answers || {},
+            starred: progress.starred || {},
+          }),
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        syncLastTime = Date.now();
+        setSyncIndicator(true);
+        mergeRemoteIntoLocal(data);
+      } catch {
+        setSyncIndicator(false);
+      }
+    };
+    if (immediate) return run();
+    pushTimer = setTimeout(run, 80);
+  }
+
+  function connectTailnetSSE() {
+    if (sseSource) { try { sseSource.close(); } catch {} sseSource = null; }
+    try {
+      const es = new EventSource(`${getSyncBase()}/api/events`);
+      sseSource = es;
+      es.onopen = () => {
+        syncLastTime = Date.now();
+        setSyncIndicator(true);
+        pushToTailnet(true);
+      };
+      es.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          syncLastTime = Date.now();
+          setSyncIndicator(true);
+          if (msg.origin && msg.origin === CLIENT_ID) return;
+          mergeRemoteIntoLocal(msg);
+        } catch {}
+      };
+      es.onerror = () => {
+        setSyncIndicator(false);
+        try { es.close(); } catch {}
+        sseSource = null;
+        setTimeout(connectTailnetSSE, 12000);
+      };
+    } catch {
+      setSyncIndicator(false);
+    }
+  }
+
+  function saveProgress() {
+    saveLocalOnly();
+    pushToTailnet(false);
+  }
+
   // Flush on background/pagehide for mobile reliability
-  window.addEventListener('pagehide', saveProgress);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveProgress(); });
+  window.addEventListener('pagehide', () => saveLocalOnly());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveLocalOnly();
+    else if (document.visibilityState === 'visible') pushToTailnet(true);
+  });
+  window.addEventListener('online', () => { pushToTailnet(true); if (!sseSource) connectTailnetSSE(); });
 
   // Async hydrate from IndexedDB & OPFS local file if localStorage was empty/cleared
   Promise.all([idbGet(STORAGE_KEY), opfsRead()]).then(([idbSaved, opfsSaved]) => {
     const candidates = [idbSaved, opfsSaved].filter((x) => x && typeof x === 'object');
-    if (!candidates.length) return;
-    let mergedAns = { ...(progress.answers || {}) };
-    let mergedStar = { ...(progress.starred || {}) };
-    let changed = false;
-    candidates.forEach((saved) => {
-      Object.entries(saved.answers || {}).forEach(([k, v]) => {
-        if (!mergedAns[k] || ((v && v.ts) || 0) > ((mergedAns[k] && mergedAns[k].ts) || 0)) {
-          mergedAns[k] = v;
-          changed = true;
-        }
-      });
-      Object.entries(saved.starred || {}).forEach(([k, v]) => {
-        if (v && !mergedStar[k]) { mergedStar[k] = true; changed = true; }
-      });
-    });
-    if (changed) {
-      progress = normalizeProgress({ ...progress, answers: mergedAns, starred: mergedStar });
-      saveProgress();
-      applyTheme();
-      render(false);
-    }
+    candidates.forEach((saved) => mergeRemoteIntoLocal(saved));
+    connectTailnetSSE();
+    pushToTailnet(true);
   });
 
   const state = {
@@ -238,8 +358,8 @@
     return { total: questions.length, done, correct, wrong, acc: done ? Math.round((correct / done) * 100) : 0 };
   }
 
-  const getWrong = (s = curSubj()) => s._allQuestions.filter((q) => progress.answers[q.id] && !isAnswerCorrect(q, progress.answers[q.id].choice));
-  const getStarred = (s = curSubj()) => s._allQuestions.filter((q) => !!progress.starred[q.id]);
+  const getWrong = (s = curSubj()) => s._allQuestions.filter((q) => progress.answers[q.id] && progress.answers[q.id].choice && !isAnswerCorrect(q, progress.answers[q.id].choice));
+  const getStarred = (s = curSubj()) => s._allQuestions.filter((q) => isStarredActive(progress.starred[q.id]));
   const getByType = (t, s = curSubj()) => s._allQuestions.filter((q) => q.type === t);
 
   function getCurrentList() {
@@ -255,8 +375,8 @@
     if (state.view === 'chapter') {
       if (state.filterType === 'A1') list = list.filter((q) => q.type === 'A1' || q.type === 'SINGLE');
       else if (state.filterType === 'A2') list = list.filter((q) => q.type === 'A2');
-      else if (state.filterType === 'UNDONE') list = list.filter((q) => !progress.answers[q.id]);
-      else if (state.filterType === 'WRONG') list = list.filter((q) => progress.answers[q.id] && !isAnswerCorrect(q, progress.answers[q.id].choice));
+      else if (state.filterType === 'UNDONE') list = list.filter((q) => !(progress.answers[q.id] && progress.answers[q.id].choice));
+      else if (state.filterType === 'WRONG') list = list.filter((q) => progress.answers[q.id] && progress.answers[q.id].choice && !isAnswerCorrect(q, progress.answers[q.id].choice));
     }
     return list;
   }
@@ -542,11 +662,12 @@
         </div>`;
     } else {
       const isWrongView = state.view === 'wrong';
-      const rec = isWrongView ? state.wrongAttempts[q.id] : progress.answers[q.id];
+      const rawRec = isWrongView ? state.wrongAttempts[q.id] : progress.answers[q.id];
+      const rec = rawRec && rawRec.choice ? rawRec : null;
       const isRecite = progress.studyMode === 'recite';
       const revealed = isRecite || !!rec;
       const isCorrect = rec ? isAnswerCorrect(q, rec.choice) : false;
-      const isStar = !!progress.starred[q.id];
+      const isStar = isStarredActive(progress.starred[q.id]);
       const isMulti = q.type === 'MULTI';
       const isJudge = q.type === 'JUDGE';
       const ansSet = new Set(normAns(q.answer).split(''));
@@ -602,7 +723,7 @@
           const r = isWrongView ? state.wrongAttempts[item.id] : progress.answers[item.id];
           let cls = 'sheet-num';
           if (idx === state.currentIdx) cls += ' current';
-          if (r) cls += isAnswerCorrect(item, r.choice) ? ' done-ok' : ' done-err';
+          if (r && r.choice) cls += isAnswerCorrect(item, r.choice) ? ' done-ok' : ' done-err';
           return `<button class="${cls}" data-idx="${idx}">${idx + 1}</button>`;
         })
         .join('');
@@ -692,7 +813,7 @@
         if (state.view === 'wrong') {
           delete state.wrongAttempts[q.id];
         } else {
-          delete progress.answers[q.id];
+          progress.answers[q.id] = { choice: null, ts: Date.now() };
           saveProgress();
         }
         state.multiDraft.clear();
@@ -712,7 +833,8 @@
       document.querySelectorAll('#sheetGrid .sheet-num').forEach((b) => b.addEventListener('click', () => gotoIdx(Number(b.dataset.idx))));
       document.getElementById('btnResetChapter')?.addEventListener('click', () => {
         if (!ch) return;
-        ch.questions.forEach((item) => delete progress.answers[item.id]);
+        const now = Date.now();
+        ch.questions.forEach((item) => { progress.answers[item.id] = { choice: null, ts: now }; });
         saveProgress();
         state.currentIdx = 0;
         state.multiDraft.clear();
@@ -768,9 +890,13 @@
     }
   }
 
+  function hasAnswered(qId) {
+    const r = state.view === 'wrong' ? state.wrongAttempts[qId] : progress.answers[qId];
+    return !!(r && r.choice);
+  }
+
   function handleSelectOption(q, letter) {
-    const alreadyDone = state.view === 'wrong' ? !!state.wrongAttempts[q.id] : !!progress.answers[q.id];
-    if (progress.studyMode === 'recite' || alreadyDone) return;
+    if (progress.studyMode === 'recite' || hasAnswered(q.id)) return;
     if (q.type === 'MULTI') {
       if (state.multiDraft.has(letter)) state.multiDraft.delete(letter);
       else state.multiDraft.add(letter);
@@ -781,14 +907,13 @@
   }
 
   function submitMultiAnswer(q) {
-    const alreadyDone = state.view === 'wrong' ? !!state.wrongAttempts[q.id] : !!progress.answers[q.id];
-    if (!state.multiDraft.size || alreadyDone) return;
+    if (!state.multiDraft.size || hasAnswered(q.id)) return;
     commitAnswer(q, [...state.multiDraft].sort().join(''));
   }
 
   function toggleStar(qId) {
-    if (progress.starred[qId]) delete progress.starred[qId];
-    else progress.starred[qId] = true;
+    const nextVal = !isStarredActive(progress.starred[qId]);
+    progress.starred[qId] = { v: nextVal, ts: Date.now() };
     saveProgress();
     updateSidebar();
     if (state.view === 'exam') renderExamView();
@@ -1077,7 +1202,7 @@
   function encodeMemoryCode() {
     const a = {};
     Object.entries(progress.answers || {}).forEach(([qid, rec]) => { if (rec && rec.choice) a[qid] = rec.choice; });
-    const s = Object.keys(progress.starred || {}).filter((k) => progress.starred[k]);
+    const s = Object.keys(progress.starred || {}).filter((k) => isStarredActive(progress.starred[k]));
     const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, a, s }));
     let bin = '';
     bytes.forEach((b) => (bin += String.fromCharCode(b)));
@@ -1122,10 +1247,17 @@
 
   function openSyncModal() {
     updateSyncSummary();
+    setSyncIndicator(syncOnline);
     syncExportText.value = encodeMemoryCode();
     syncImportText.value = '';
     syncModal.classList.remove('hidden');
   }
+
+  document.getElementById('btnTailnetSyncNow')?.addEventListener('click', async () => {
+    await pushToTailnet(true);
+    updateSyncSummary();
+    showToast(syncOnline ? '已与 Tailnet 完成实时同步！' : '未连接到 Tailnet 同步服务（电脑可能未开机）');
+  });
 
   document.getElementById('btnSyncOpen')?.addEventListener('click', openSyncModal);
   document.querySelectorAll('[data-close="syncModal"]').forEach((el) => el.addEventListener('click', () => syncModal.classList.add('hidden')));
@@ -1181,7 +1313,11 @@
   document.getElementById('btnResetSubject')?.addEventListener('click', () => {
     const subj = curSubj();
     if (!confirm(`确定清空【${subj.name}】的全部答题记录和收藏吗？`)) return;
-    subj._allQuestions.forEach((q) => { delete progress.answers[q.id]; delete progress.starred[q.id]; });
+    const now = Date.now();
+    subj._allQuestions.forEach((q) => {
+      progress.answers[q.id] = { choice: null, ts: now };
+      progress.starred[q.id] = { v: false, ts: now };
+    });
     saveProgress();
     syncModal.classList.add('hidden');
     render(false);
@@ -1226,8 +1362,7 @@
       else if (['1', '2', '3', '4', '5'].includes(e.key) && Number(e.key) <= q.options.length) handleSelectOption(q, LETTERS[Number(e.key) - 1]);
       else if (k === 'S') toggleStar(q.id);
       else if (e.key === 'Enter') {
-        const alreadyDone = state.view === 'wrong' ? !!state.wrongAttempts[q.id] : !!progress.answers[q.id];
-        if (q.type === 'MULTI' && !alreadyDone && state.multiDraft.size > 0) submitMultiAnswer(q);
+        if (q.type === 'MULTI' && !hasAnswered(q.id) && state.multiDraft.size > 0) submitMultiAnswer(q);
         else gotoIdx(state.currentIdx + 1);
       } else if (e.key === 'ArrowRight') gotoIdx(state.currentIdx + 1);
       else if (e.key === 'ArrowLeft') gotoIdx(state.currentIdx - 1);
