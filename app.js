@@ -2,7 +2,53 @@
   'use strict';
 
   const STORAGE_KEY = 'pathophys_review_v1';
+  const IDB_NAME = 'med_review_store';
+  const IDB_STORE = 'kv';
   const LETTERS = ['A', 'B', 'C', 'D', 'E'];
+
+  // Request persistent storage so mobile Safari/Chrome won't evict data
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch {}
+
+  function idbOpen() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject();
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(IDB_STORE)) req.result.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function idbSet(key, val) {
+    idbOpen().then((db) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(val, key);
+    }).catch(() => {});
+  }
+
+  function idbGet(key) {
+    return idbOpen().then((db) => new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    })).catch(() => null);
+  }
+
+  function writeWindowName(jsonStr) {
+    try { window.name = 'MED_STATE:' + jsonStr; } catch {}
+  }
+
+  function readWindowName() {
+    try {
+      if (typeof window.name === 'string' && window.name.startsWith('MED_STATE:')) {
+        return JSON.parse(window.name.slice(10));
+      }
+    } catch {}
+    return null;
+  }
 
   const RAW = window.PATHOPHYS_DATA || { subjects: [] };
   const SUBJECTS = Array.isArray(RAW.subjects) && RAW.subjects.length ? RAW.subjects : [];
@@ -24,39 +70,58 @@
     SUBJECT_MAP[subj.id] = subj;
   });
 
+  function normalizeProgress(p) {
+    const defSubj = (SUBJECTS[0] && SUBJECTS[0].id) || 'pathophys';
+    return {
+      answers: (p && p.answers) || {},
+      starred: (p && p.starred) || {},
+      theme: (p && p.theme) || 'light',
+      lastSubject: (p && p.lastSubject && SUBJECT_MAP[p.lastSubject]) ? p.lastSubject : defSubj,
+      lastChapterBySubj: (p && p.lastChapterBySubj) || (p && p.lastChapter ? { pathophys: p.lastChapter } : {}),
+      studyMode: (p && p.studyMode) || 'quiz',
+      autoNext: p && typeof p.autoNext === 'boolean' ? p.autoNext : true,
+    };
+  }
+
   function loadProgress() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const p = JSON.parse(raw);
-        return {
-          answers: p.answers || {},
-          starred: p.starred || {},
-          theme: p.theme || 'light',
-          lastSubject: p.lastSubject || (SUBJECTS[0] && SUBJECTS[0].id) || 'pathophys',
-          lastChapterBySubj: p.lastChapterBySubj || (p.lastChapter ? { pathophys: p.lastChapter } : {}),
-          studyMode: p.studyMode || 'quiz',
-          autoNext: !!p.autoNext,
-        };
-      }
+      if (raw) return normalizeProgress(JSON.parse(raw));
     } catch {}
-    return {
-      answers: {},
-      starred: {},
-      theme: 'light',
-      lastSubject: (SUBJECTS[0] && SUBJECTS[0].id) || 'pathophys',
-      lastChapterBySubj: {},
-      studyMode: 'quiz',
-      autoNext: false,
-    };
+    const wn = readWindowName();
+    if (wn) return normalizeProgress(wn);
+    return normalizeProgress(null);
   }
 
   let progress = loadProgress();
   if (!SUBJECT_MAP[progress.lastSubject] && SUBJECTS[0]) progress.lastSubject = SUBJECTS[0].id;
 
   function saveProgress() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)); } catch {}
+    const jsonStr = JSON.stringify(progress);
+    try { localStorage.setItem(STORAGE_KEY, jsonStr); } catch {}
+    writeWindowName(jsonStr);
+    idbSet(STORAGE_KEY, progress);
   }
+
+  // Async hydrate from IndexedDB if localStorage was cleared/empty (e.g. mobile WebView/PWA)
+  idbGet(STORAGE_KEY).then((saved) => {
+    if (!saved || typeof saved !== 'object') return;
+    const savedAns = saved.answers || {};
+    const curAns = progress.answers || {};
+    const savedStar = saved.starred || {};
+    const curStar = progress.starred || {};
+    if (Object.keys(savedAns).length > Object.keys(curAns).length || Object.keys(savedStar).length > Object.keys(curStar).length) {
+      progress = normalizeProgress({
+        ...saved,
+        answers: { ...savedAns, ...curAns },
+        starred: { ...savedStar, ...curStar },
+      });
+      state.subjectId = progress.lastSubject;
+      saveProgress();
+      applyTheme();
+      render(false);
+    }
+  });
 
   const state = {
     subjectId: progress.lastSubject,
@@ -653,7 +718,7 @@
         if (['chapter', 'wrong', 'starred', 'a2only', 'multionly', 'judgeonly'].includes(state.view) && state.currentIdx < list.length - 1) {
           gotoIdx(state.currentIdx + 1);
         }
-      }, 620);
+      }, 220);
     }
   }
 
