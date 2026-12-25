@@ -1,0 +1,88 @@
+name: 题库资料投稿
+description: 向「核心复习站」上传各专业期中/期末复习题库，审核精编后上线共享
+title: "【题库投稿】专业 - 科目名称"
+labels: ["contribution"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢为 **核心复习站** 贡献复习资料！请按下方分类填写信息，并把题库文件直接拖进最下方的附件框上传。
+
+  - type: input
+    id: major
+    attributes:
+      label: 学院 / 专业
+      description: 请填写所属学院或具体专业名称
+      placeholder: 例如：临床医学 / 口腔医学 / 护理学 / 医学影像学 / 麻醉学 / 计算机科学与技术
+    validations:
+      required: true
+
+  - type: dropdown
+    id: grade
+    attributes:
+      label: 适用年级
+      options:
+        - 大一
+        - 大二
+        - 大三
+        - 大四
+        - 大五
+        - 研究生
+        - 通用 / 不限年级
+    validations:
+      required: true
+
+  - type: dropdown
+    id: term
+    attributes:
+      label: 学年与学期
+      options:
+        - 2026-2027 第一学期
+        - 2026-2027 第二学期
+        - 2025-2026 第一学期
+        - 2025-2026 第二学期
+        - 2024-2025 学年
+        - 历年真题 / 通用教材版
+    validations:
+      required: true
+
+  - type: dropdown
+    id: exam_type
+    attributes:
+      label: 考试类型
+      options:
+        - 期末考试
+        - 期中考试
+        - 章节练习 / 随堂测验
+        - 执业资格 / 考研 / 等级考试
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: subject
+    attributes:
+      label: 科目名称（及教材版本）
+      placeholder: 例如：生物化学与分子生物学（人卫第10版）
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: qtypes
+    attributes:
+      label: 包含题型与内容（可多选）
+      options:
+        - label: 单选题（A1 / A2）
+        - label: 多选题（X型题）
+        - label: 判断题
+        - label: 名词解释 / 简答题 / 病例分析
+        - label: 题库已包含参考答案
+
+  - type: textarea
+    id: files
+    attributes:
+      label: 题库附件上传 & 补充说明
+      description: 直接把 .docx / .pdf / .zip / 图片拖进下方输入框，或点击框底部的「Attach files」上传；也可以粘贴网盘分享链接。
+      placeholder: 在此拖入或上传题库文件，如有重点章节范围或备注请一并填写...
+    validations:
+      required: true
