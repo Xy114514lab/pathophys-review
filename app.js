@@ -66,6 +66,8 @@
     currentIdx: 0,
     showKeyPoints: true,
     multiDraft: new Set(),
+    wrongSnapshot: [],
+    wrongAttempts: {},
     exam: null,
   };
 
@@ -133,7 +135,7 @@
     const subj = curSubj();
     let list = [];
     if (state.view === 'chapter' && subj._chapterMap[state.chapterId]) list = subj._chapterMap[state.chapterId].questions || [];
-    else if (state.view === 'wrong') list = getWrong(subj);
+    else if (state.view === 'wrong') list = state.wrongSnapshot;
     else if (state.view === 'starred') list = getStarred(subj);
     else if (state.view === 'a2only') list = getByType('A2', subj);
     else if (state.view === 'multionly') list = getByType('MULTI', subj);
@@ -265,6 +267,10 @@
     state.view = viewName;
     state.currentIdx = 0;
     state.multiDraft.clear();
+    if (viewName === 'wrong') {
+      state.wrongSnapshot = getWrong(curSubj()).slice();
+      state.wrongAttempts = {};
+    }
     render(true);
   }
 
@@ -380,7 +386,7 @@
     };
     const subMap = {
       chapter: ch ? ch.subtitle : '',
-      wrong: '重做答对后自动移出错题本',
+      wrong: '直接点选即可重做错题，答对后自动移出错题本',
       starred: '考前重点复习收藏',
       a2only: '临床病例分析精选',
       multionly: '多选/漏选/错选均不得分，勾选后确认提交',
@@ -424,7 +430,8 @@
           <button class="btn btn-primary" id="btnBackDash">返回总览</button>
         </div>`;
     } else {
-      const rec = progress.answers[q.id];
+      const isWrongView = state.view === 'wrong';
+      const rec = isWrongView ? state.wrongAttempts[q.id] : progress.answers[q.id];
       const isRecite = progress.studyMode === 'recite';
       const revealed = isRecite || !!rec;
       const isCorrect = rec ? isAnswerCorrect(q, rec.choice) : false;
@@ -481,7 +488,7 @@
 
       const sheetHtml = list
         .map((item, idx) => {
-          const r = progress.answers[item.id];
+          const r = isWrongView ? state.wrongAttempts[item.id] : progress.answers[item.id];
           let cls = 'sheet-num';
           if (idx === state.currentIdx) cls += ' current';
           if (r) cls += isAnswerCorrect(item, r.choice) ? ' done-ok' : ' done-err';
@@ -532,6 +539,7 @@
             <div class="sheet-title">
               <span>答题卡</span>
               ${isChapter ? `<button class="btn btn-ghost btn-xs" id="btnResetChapter">重置本章</button>` : ''}
+              ${isWrongView ? `<button class="btn btn-ghost btn-xs" id="btnRestartWrong">再刷一轮</button>` : ''}
             </div>
             <div class="sheet-grid" id="sheetGrid">${sheetHtml}</div>
           </aside>
@@ -570,11 +578,19 @@
       document.getElementById('btnSubmitMulti')?.addEventListener('click', () => submitMultiAnswer(q));
       document.getElementById('btnStar')?.addEventListener('click', () => toggleStar(q.id));
       document.getElementById('btnRedoOne')?.addEventListener('click', () => {
-        delete progress.answers[q.id];
+        if (state.view === 'wrong') {
+          delete state.wrongAttempts[q.id];
+        } else {
+          delete progress.answers[q.id];
+          saveProgress();
+        }
         state.multiDraft.clear();
-        saveProgress();
         updateSidebar();
         renderQuizView(false);
+      });
+      document.getElementById('btnRestartWrong')?.addEventListener('click', () => {
+        openCollection('wrong');
+        showToast('已刷新剩余错题，开始新一轮重做');
       });
       document.getElementById('btnPrev')?.addEventListener('click', () => gotoIdx(state.currentIdx - 1));
       document.getElementById('btnNext')?.addEventListener('click', () => gotoIdx(state.currentIdx + 1));
@@ -621,7 +637,11 @@
 
   let autoNextTimer = null;
   function commitAnswer(q, choice) {
-    progress.answers[q.id] = { choice: normAns(choice), ts: Date.now() };
+    const rec = { choice: normAns(choice), ts: Date.now() };
+    if (state.view === 'wrong') {
+      state.wrongAttempts[q.id] = rec;
+    }
+    progress.answers[q.id] = rec;
     state.multiDraft.clear();
     saveProgress();
     updateSidebar();
@@ -638,7 +658,8 @@
   }
 
   function handleSelectOption(q, letter) {
-    if (progress.studyMode === 'recite' || progress.answers[q.id]) return;
+    const alreadyDone = state.view === 'wrong' ? !!state.wrongAttempts[q.id] : !!progress.answers[q.id];
+    if (progress.studyMode === 'recite' || alreadyDone) return;
     if (q.type === 'MULTI') {
       if (state.multiDraft.has(letter)) state.multiDraft.delete(letter);
       else state.multiDraft.add(letter);
@@ -649,7 +670,8 @@
   }
 
   function submitMultiAnswer(q) {
-    if (!state.multiDraft.size || progress.answers[q.id]) return;
+    const alreadyDone = state.view === 'wrong' ? !!state.wrongAttempts[q.id] : !!progress.answers[q.id];
+    if (!state.multiDraft.size || alreadyDone) return;
     commitAnswer(q, [...state.multiDraft].sort().join(''));
   }
 
@@ -1078,7 +1100,8 @@
       else if (['1', '2', '3', '4', '5'].includes(e.key) && Number(e.key) <= q.options.length) handleSelectOption(q, LETTERS[Number(e.key) - 1]);
       else if (k === 'S') toggleStar(q.id);
       else if (e.key === 'Enter') {
-        if (q.type === 'MULTI' && !progress.answers[q.id] && state.multiDraft.size > 0) submitMultiAnswer(q);
+        const alreadyDone = state.view === 'wrong' ? !!state.wrongAttempts[q.id] : !!progress.answers[q.id];
+        if (q.type === 'MULTI' && !alreadyDone && state.multiDraft.size > 0) submitMultiAnswer(q);
         else gotoIdx(state.currentIdx + 1);
       } else if (e.key === 'ArrowRight') gotoIdx(state.currentIdx + 1);
       else if (e.key === 'ArrowLeft') gotoIdx(state.currentIdx - 1);
