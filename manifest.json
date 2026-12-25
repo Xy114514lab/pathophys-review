@@ -1,7 +1,7 @@
 {
-  "name": "期末核心复习 · 五科全集",
-  "short_name": "期末复习",
-  "description": "病生 / 微生物 / 药理 / 局解 / 习思想 五科离线复习与跨浏览器记忆同步系统",
+  "name": "核心复习站",
+  "short_name": "核心复习站",
+  "description": "多专业期末核心客观题精选复习与错题本平台",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#f6f8fb",
