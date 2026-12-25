@@ -1,7 +1,7 @@
 {
-  "name": "病理生理学精选复习",
-  "short_name": "病生复习",
-  "description": "人卫第10版病理生理学 14 章 A1/A2 经典母题离线复习系统",
+  "name": "医学核心复习 · 病生 & 微生物",
+  "short_name": "医学复习",
+  "description": "人卫第10版病理生理学 + 医学微生物学精选母题离线复习系统",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#f4f7f9",

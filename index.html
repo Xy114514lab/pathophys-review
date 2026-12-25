@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>病理生理学 · 精选母题复习系统（人卫第10版）</title>
+  <title>医学核心复习 · 病理生理学 & 医学微生物学</title>
   <meta name="theme-color" content="#0d9488" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="病生复习" />
+  <meta name="apple-mobile-web-app-title" content="医学复习" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -18,17 +18,18 @@
       <div class="topbar-left">
         <button id="btnSidebarToggle" class="icon-btn mobile-only" aria-label="章节目录" title="章节目录">☰</button>
         <div class="brand" id="btnHome" role="button" tabindex="0">
-          <span class="brand-mark">病</span>
+          <span class="brand-mark" id="brandMark">病</span>
           <div class="brand-text">
-            <div class="brand-title">病理生理学精选复习</div>
-            <div class="brand-sub">人卫第10版 · A1/A2 经典母题</div>
+            <div class="brand-title" id="brandTitle">病理生理学</div>
+            <div class="brand-sub" id="brandSub">人卫第10版 · 精选母题</div>
           </div>
         </div>
+        <div class="subject-switcher" id="subjectSwitcher" role="tablist" aria-label="学科切换"></div>
       </div>
 
       <div class="topbar-center">
         <div class="search-box">
-          <input id="searchInput" type="search" placeholder="搜索题干、考点、解析（如：低钾、AG、DIC、肺性脑病）..." autocomplete="off" />
+          <input id="searchInput" type="search" placeholder="搜索当前学科题干、考点、解析..." autocomplete="off" />
           <button id="btnClearSearch" class="search-clear hidden" title="清空">×</button>
         </div>
       </div>
@@ -42,6 +43,11 @@
     <div class="workspace">
       <!-- 左侧章节导航 -->
       <aside id="sidebar" class="sidebar">
+        <div class="sidebar-section mobile-subject-wrap">
+          <div class="sidebar-label">切换学科</div>
+          <div class="subject-switcher-mobile" id="subjectSwitcherMobile"></div>
+        </div>
+
         <div class="sidebar-section">
           <div class="sidebar-label">复习视图</div>
           <nav class="nav-list" id="globalNav">
@@ -62,14 +68,14 @@
             </button>
             <button class="nav-item" data-view="a2only">
               <span class="nav-dot dot-info"></span>
-              <span class="nav-text">全书 A2 病例题</span>
+              <span class="nav-text">A2 病例题专项</span>
               <span class="nav-badge" id="badgeA2">0</span>
             </button>
           </nav>
         </div>
 
         <div class="sidebar-section chapters-section">
-          <div class="sidebar-label">14 章精选目录</div>
+          <div class="sidebar-label" id="chapterNavLabel">章节目录</div>
           <nav class="nav-list" id="chapterNav"></nav>
         </div>
 
@@ -95,11 +101,11 @@
     <div class="modal-backdrop" data-close="examModal"></div>
     <div class="modal-card">
       <div class="modal-header">
-        <h3>全书模拟抽考</h3>
+        <h3 id="examModalTitle">全书模拟抽考</h3>
         <button class="icon-btn" data-close="examModal">×</button>
       </div>
       <div class="modal-body">
-        <p class="muted">按章节权重从全书 14 章精选母题中随机组卷，交卷后自动生成分章节掌握度诊断。</p>
+        <p class="muted">按章节随机从当前学科精选母题中组卷，交卷后自动生成分章节掌握度诊断。</p>
         <div class="form-group">
           <label>抽题数量</label>
           <div class="segmented" id="examCountSeg">
