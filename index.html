@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="期末复习" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body>
   <div class="app-shell">
@@ -137,8 +137,9 @@
         <div class="sync-block">
           <div class="sync-block-head">
             <strong>1. 一键提取当前记忆</strong>
-            <div style="display:flex;gap:6px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button id="btnExtractCopy" class="btn btn-primary btn-sm">一键提取并复制</button>
+              <button id="btnLinkLocalFile" class="btn btn-outline btn-sm" title="电脑端绑定本地 JSON 文件，每题自动落盘">绑定本地文件</button>
               <button id="btnDownloadJson" class="btn btn-outline btn-sm">下载文件</button>
             </div>
           </div>
@@ -173,15 +174,15 @@
   <!-- Toast 提示 -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="data.js?v=9"></script>
-  <script src="app.js?v=9"></script>
+  <script src="data.js?v=10"></script>
+  <script src="app.js?v=10"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       let reloaded = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (!reloaded) { reloaded = true; location.reload(); }
       });
-      navigator.serviceWorker.register('./sw.js?v=9').then((reg) => reg.update()).catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=10').then((reg) => reg.update()).catch(() => {});
     }
   </script>
 </body>

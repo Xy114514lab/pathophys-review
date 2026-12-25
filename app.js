@@ -4,10 +4,44 @@
   const STORAGE_KEY = 'pathophys_review_v1';
   const IDB_NAME = 'med_review_store';
   const IDB_STORE = 'kv';
+  const OPFS_FILE = 'med_review_memory.json';
   const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
-  // Request persistent storage so mobile Safari/Chrome won't evict data
+  // Request persistent storage so mobile Safari/Chrome won't evict local data
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch {}
+
+  let linkedFileHandle = null;
+
+  async function opfsWrite(jsonStr) {
+    try {
+      if (!navigator.storage || !navigator.storage.getDirectory) return;
+      const root = await navigator.storage.getDirectory();
+      const fh = await root.getFileHandle(OPFS_FILE, { create: true });
+      const w = await fh.createWritable();
+      await w.write(jsonStr);
+      await w.close();
+    } catch {}
+  }
+
+  async function opfsRead() {
+    try {
+      if (!navigator.storage || !navigator.storage.getDirectory) return null;
+      const root = await navigator.storage.getDirectory();
+      const fh = await root.getFileHandle(OPFS_FILE);
+      const file = await fh.getFile();
+      const txt = await file.text();
+      return txt ? JSON.parse(txt) : null;
+    } catch { return null; }
+  }
+
+  async function writeLinkedFile(jsonStr) {
+    if (!linkedFileHandle) return;
+    try {
+      const w = await linkedFileHandle.createWritable();
+      await w.write(jsonStr);
+      await w.close();
+    } catch {}
+  }
 
   function idbOpen() {
     return new Promise((resolve, reject) => {
@@ -101,22 +135,34 @@
     try { localStorage.setItem(STORAGE_KEY, jsonStr); } catch {}
     writeWindowName(jsonStr);
     idbSet(STORAGE_KEY, progress);
+    opfsWrite(jsonStr);
+    writeLinkedFile(jsonStr);
   }
 
-  // Async hydrate from IndexedDB if localStorage was cleared/empty (e.g. mobile WebView/PWA)
-  idbGet(STORAGE_KEY).then((saved) => {
-    if (!saved || typeof saved !== 'object') return;
-    const savedAns = saved.answers || {};
-    const curAns = progress.answers || {};
-    const savedStar = saved.starred || {};
-    const curStar = progress.starred || {};
-    if (Object.keys(savedAns).length > Object.keys(curAns).length || Object.keys(savedStar).length > Object.keys(curStar).length) {
-      progress = normalizeProgress({
-        ...saved,
-        answers: { ...savedAns, ...curAns },
-        starred: { ...savedStar, ...curStar },
+  // Flush on background/pagehide for mobile reliability
+  window.addEventListener('pagehide', saveProgress);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveProgress(); });
+
+  // Async hydrate from IndexedDB & OPFS local file if localStorage was empty/cleared
+  Promise.all([idbGet(STORAGE_KEY), opfsRead()]).then(([idbSaved, opfsSaved]) => {
+    const candidates = [idbSaved, opfsSaved].filter((x) => x && typeof x === 'object');
+    if (!candidates.length) return;
+    let mergedAns = { ...(progress.answers || {}) };
+    let mergedStar = { ...(progress.starred || {}) };
+    let changed = false;
+    candidates.forEach((saved) => {
+      Object.entries(saved.answers || {}).forEach(([k, v]) => {
+        if (!mergedAns[k] || ((v && v.ts) || 0) > ((mergedAns[k] && mergedAns[k].ts) || 0)) {
+          mergedAns[k] = v;
+          changed = true;
+        }
       });
-      state.subjectId = progress.lastSubject;
+      Object.entries(saved.starred || {}).forEach(([k, v]) => {
+        if (v && !mergedStar[k]) { mergedStar[k] = true; changed = true; }
+      });
+    });
+    if (changed) {
+      progress = normalizeProgress({ ...progress, answers: mergedAns, starred: mergedStar });
       saveProgress();
       applyTheme();
       render(false);
@@ -1094,6 +1140,21 @@
     try { await navigator.clipboard.writeText(code); showToast('已一键提取并复制记忆口令码'); }
     catch { document.execCommand('copy'); showToast('已生成口令码，可直接复制'); }
   });
+  document.getElementById('btnLinkLocalFile')?.addEventListener('click', async () => {
+    if (!window.showSaveFilePicker) {
+      showToast('当前手机浏览器已自动启用 OPFS + IndexedDB 本地持久保存，点「下载文件」可另存副本');
+      return;
+    }
+    try {
+      linkedFileHandle = await window.showSaveFilePicker({
+        suggestedName: '医学复习记忆.json',
+        types: [{ description: 'JSON 记忆文件', accept: { 'application/json': ['.json'] } }],
+      });
+      await writeLinkedFile(JSON.stringify(progress, null, 2));
+      showToast('已绑定本地文件，之后每答一题自动实时落盘！');
+    } catch {}
+  });
+
   document.getElementById('btnDownloadJson')?.addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(progress, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
