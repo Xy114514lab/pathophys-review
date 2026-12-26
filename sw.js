@@ -1,5 +1,15 @@
-const CACHE_NAME = 'med-review-v12';
-const ASSETS = ['./', './index.html', './styles.css?v=12', './data.js?v=12', './app.js?v=12', './manifest.json'];
+const CACHE_NAME = 'med-review-v13';
+const ASSETS = [
+  './',
+  './index.html',
+  './styles.css?v=13',
+  './xi-mengti.css?v=13',
+  './data.js?v=13',
+  './xi-mengti-data.js?v=13',
+  './xi-mengti.js?v=13',
+  './app.js?v=13',
+  './manifest.json',
+];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -8,7 +18,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('med-review-') && k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

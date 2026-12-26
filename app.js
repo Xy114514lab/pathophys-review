@@ -422,6 +422,7 @@
   function switchSubject(subjId) {
     if (!SUBJECT_MAP[subjId] || subjId === state.subjectId) return;
     if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
+    if (window.XiMengti) window.XiMengti.cleanup();
     state.exam = null;
     state.subjectId = subjId;
     state.view = 'dashboard';
@@ -462,11 +463,22 @@
     const multiCnt = getByType('MULTI', subj).length;
     const judgeCnt = getByType('JUDGE', subj).length;
 
+    const hasXiMengti = subj.id === 'xi' && window.XiMengti && window.XiMengti.isAvailable();
+    const topMtBtn = document.getElementById('btnXiMengtiTop');
+    if (topMtBtn) {
+      topMtBtn.classList.toggle('hidden', !hasXiMengti);
+      topMtBtn.classList.toggle('active', state.view === 'mengti');
+    }
+
     const navItems = [
       { v: 'dashboard', label: '全书总览', dot: '', badge: subj._allQuestions.length, bcls: '' },
       { v: 'wrong', label: '错题本', dot: 'dot-danger', badge: getWrong(subj).length, bcls: 'badge-danger' },
       { v: 'starred', label: '收藏夹', dot: 'dot-warn', badge: getStarred(subj).length, bcls: 'badge-warn' },
     ];
+    if (hasXiMengti) {
+      const weakCnt = window.XiMengti.getWeakTotal();
+      navItems.push({ v: 'mengti', label: '⚡ 蒙题训练营', dot: 'dot-warn', badge: weakCnt > 0 ? `回炉${weakCnt}` : '682+28', bcls: weakCnt > 0 ? 'badge-danger' : '' });
+    }
     if (a2Cnt > 0) navItems.push({ v: 'a2only', label: 'A2 病例专项', dot: 'dot-info', badge: a2Cnt, bcls: '' });
     if (multiCnt > 0) navItems.push({ v: 'multionly', label: '多选题专项', dot: 'dot-warn', badge: multiCnt, bcls: '' });
     if (judgeCnt > 0) navItems.push({ v: 'judgeonly', label: '判断题速刷', dot: 'dot-info', badge: judgeCnt, bcls: '' });
@@ -485,7 +497,8 @@
     globalNavEl.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => {
         const v = btn.dataset.view;
-        if (v === 'dashboard') { state.view = 'dashboard'; render(true); }
+        if (v === 'dashboard') { if (window.XiMengti) window.XiMengti.cleanup(); state.view = 'dashboard'; render(true); }
+        else if (v === 'mengti') openXiMengti();
         else openCollection(v);
         closeMobileSidebar();
       });
@@ -514,6 +527,7 @@
 
   function openChapter(chId, idx = 0, filterType = 'ALL') {
     if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
+    if (window.XiMengti) window.XiMengti.cleanup();
     state.exam = null;
     state.view = 'chapter';
     state.chapterId = chId;
@@ -527,6 +541,7 @@
 
   function openCollection(viewName) {
     if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
+    if (window.XiMengti) window.XiMengti.cleanup();
     state.exam = null;
     state.view = viewName;
     state.currentIdx = 0;
@@ -538,12 +553,23 @@
     render(true);
   }
 
+  function openXiMengti(tab) {
+    if (curSubj().id !== 'xi' || !window.XiMengti || !window.XiMengti.isAvailable()) return;
+    if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
+    state.exam = null;
+    state.view = 'mengti';
+    if (tab) window.XiMengti.openTab(tab);
+    render(true);
+  }
+
   function renderDashboard() {
     const subj = curSubj();
     const st = getStats(subj._allQuestions);
     const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
     const lastChId = progress.lastChapterBySubj[subj.id];
     const resumeCh = lastChId && subj._chapterMap[lastChId] ? subj._chapterMap[lastChId] : subj.chapters[0];
+
+    const hasXiMengti = subj.id === 'xi' && window.XiMengti && window.XiMengti.isAvailable();
 
     mainEl.innerHTML = `
       <section class="hero-card">
@@ -554,6 +580,7 @@
           </div>
           <div class="hero-actions">
             ${resumeCh ? `<button class="btn btn-primary" id="btnResume">继续：第${resumeCh.num}章</button>` : ''}
+            ${hasXiMengti ? `<button class="btn btn-outline mt-topbar-btn" id="btnDashMengti">⚡ 蒙题训练营</button>` : ''}
             <button class="btn btn-outline" id="btnDashRecite">背题速览</button>
           </div>
         </div>
@@ -577,6 +604,8 @@
         </div>
         <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
       </section>
+
+      ${hasXiMengti ? window.XiMengti.renderDashboardSection() : ''}
 
       <div class="section-head">
         <h2>全书 ${subj.chapters.length} 章精选</h2>
@@ -610,6 +639,8 @@
     `;
 
     document.getElementById('btnResume')?.addEventListener('click', () => { if (resumeCh) openChapter(resumeCh.id); });
+    document.getElementById('btnDashMengti')?.addEventListener('click', () => openXiMengti());
+    if (hasXiMengti) window.XiMengti.bindDashboardSection(mainEl, (tab) => openXiMengti(tab));
     document.getElementById('btnDashRecite')?.addEventListener('click', () => {
       progress.studyMode = 'recite';
       saveProgress();
@@ -1048,6 +1079,7 @@
     if (!chosen.length) return showToast('题库为空');
 
     if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
+    if (window.XiMengti) window.XiMengti.cleanup();
     state.exam = { subjectName: subj.name, questions: chosen, answers: {}, startedAt: Date.now(), elapsedSec: 0, submitted: false, timerId: null };
     state.view = 'exam';
     state.currentIdx = 0;
@@ -1221,7 +1253,13 @@
     updateSidebar();
     if (state.view === 'dashboard') renderDashboard();
     else if (state.view === 'exam') renderExamView();
-    else renderQuizView(true);
+    else if (state.view === 'mengti' && window.XiMengti && window.XiMengti.isAvailable()) {
+      window.XiMengti.render(mainEl, {
+        onUpdateSidebar: updateSidebar,
+        showToast,
+        onBackDashboard: () => { state.view = 'dashboard'; render(true); },
+      });
+    } else renderQuizView(true);
     if (scrollTop) window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
@@ -1358,7 +1396,8 @@
   });
 
   // Global bindings
-  document.getElementById('btnHome').addEventListener('click', () => { state.view = 'dashboard'; render(true); });
+  document.getElementById('btnHome').addEventListener('click', () => { if (window.XiMengti) window.XiMengti.cleanup(); state.view = 'dashboard'; render(true); });
+  document.getElementById('btnXiMengtiTop')?.addEventListener('click', () => openXiMengti());
   document.getElementById('btnThemeToggle').addEventListener('click', () => { progress.theme = progress.theme === 'dark' ? 'light' : 'dark'; saveProgress(); applyTheme(); });
   document.getElementById('btnSidebarToggle').addEventListener('click', () => { sidebarEl.classList.toggle('open'); backdropEl.classList.toggle('hidden'); });
   backdropEl.addEventListener('click', closeMobileSidebar);
@@ -1381,10 +1420,16 @@
       searchModal.classList.add('hidden');
       examModal.classList.add('hidden');
       syncModal.classList.add('hidden');
+      if (state.view === 'mengti' && window.XiMengti) window.XiMengti.handleKeydown(e);
       return;
     }
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     if (!examModal.classList.contains('hidden') || !syncModal.classList.contains('hidden') || !searchModal.classList.contains('hidden')) return;
+
+    if (state.view === 'mengti' && window.XiMengti) {
+      window.XiMengti.handleKeydown(e);
+      return;
+    }
 
     if (['chapter', 'wrong', 'starred', 'a2only', 'multionly', 'judgeonly'].includes(state.view)) {
       const list = getCurrentList();

@@ -1,0 +1,737 @@
+/* 习思想 · 蒙题训练营（100% 复用核心复习站 CSS 变量与深浅色/红橙主题） */
+
+/* Dashboard 4格直达入口区 */
+.mt-dash-section {
+  margin: 18px 0 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  overflow: hidden;
+  animation: fadeSlideIn 0.24s var(--ease) both;
+}
+.mt-dash-section::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--accent-grad);
+}
+.mt-dash-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.mt-dash-head h2 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mt-dash-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.mt-entry-card {
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  border-radius: 12px;
+  padding: 13px 14px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: transform 0.18s var(--ease), border-color 0.18s ease, box-shadow 0.2s ease, background 0.18s ease;
+  min-height: 92px;
+}
+.mt-entry-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: var(--shadow-sm);
+}
+.mt-entry-card:active { transform: scale(0.98); }
+.mt-entry-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.mt-entry-title { font-weight: 800; font-size: 0.92rem; }
+.mt-entry-desc { font-size: 0.78rem; color: var(--text-muted); line-height: 1.45; }
+.mt-entry-stat { font-size: 0.75rem; font-weight: 700; color: var(--primary); margin-top: auto; }
+
+/* 顶栏习思想快捷按钮 */
+.mt-topbar-btn {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.mt-topbar-btn:hover {
+  background: var(--accent-grad);
+  color: #fff;
+  border-color: transparent;
+}
+
+/* 训练营头部与扁平胶囊 Tab */
+.mt-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.mt-header-left h1 {
+  margin: 0;
+  font-size: 1.24rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+.mt-header-left p {
+  margin: 2px 0 0;
+  font-size: 0.83rem;
+  color: var(--text-muted);
+}
+.mt-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mt-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-xs);
+  margin-bottom: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mt-tabs::-webkit-scrollbar { display: none; }
+.mt-tab-btn {
+  flex: 1 0 auto;
+  min-height: 40px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: all 0.18s var(--ease);
+}
+.mt-tab-btn:hover:not(.active) { background: var(--surface-alt); color: var(--text); }
+.mt-tab-btn.active {
+  background: var(--accent-grad);
+  color: #fff;
+  box-shadow: 0 4px 12px -2px var(--primary-glow);
+}
+[data-theme="dark"] .mt-tab-btn.active {
+  background: linear-gradient(135deg, #b91c1c, #9a3412);
+}
+.mt-tab-btn.active .nav-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
+/* 控制条 */
+.mt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.mt-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.mt-pill {
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.16s var(--ease);
+}
+.mt-pill:hover { border-color: var(--primary); color: var(--primary); }
+.mt-pill.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+/* 倒计时条 */
+.mt-timer-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.mt-timer-fill {
+  height: 100%;
+  background: var(--accent-grad);
+  transition: width 0.25s linear, background-color 0.2s ease;
+}
+.mt-timer-fill.danger { background: var(--danger); }
+.mt-timer-banner {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  font-size: 0.82rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+  animation: shakeWrong 0.26s ease;
+}
+
+/* 关键词高亮与提示条 */
+.mt-hl {
+  background: var(--warn-soft);
+  color: var(--text);
+  padding: 1px 4px;
+  border-radius: 5px;
+  border-bottom: 2px solid var(--warn);
+  font-weight: 700;
+}
+.mt-hint-strip {
+  margin-bottom: 14px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--info-soft);
+  border: 1px solid var(--info);
+  color: var(--text);
+  font-size: 0.84rem;
+  line-height: 1.55;
+  animation: fadeSlideIn 0.16s var(--ease) both;
+}
+
+/* 蒙题法则卡与边界提醒 */
+.mt-rule-box {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--info);
+  animation: fadeSlideIn 0.18s var(--ease) both;
+}
+.mt-rule-title {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--info);
+  margin-bottom: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.mt-rule-formula {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.62;
+}
+.mt-caveat {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--warn-soft);
+  border: 1px dashed var(--warn);
+  color: var(--text);
+  font-size: 0.83rem;
+  line-height: 1.55;
+}
+.mt-caveat strong { color: var(--warn); }
+
+.mt-guess-btn.active {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* 改编加练卡片 */
+.mt-ext-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1.5px dashed var(--primary);
+}
+.mt-ext-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+/* 统计条 */
+.mt-mini-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.mt-stat-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 11px;
+  font-size: 0.79rem;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mt-stat-chip strong { color: var(--text); font-weight: 800; }
+
+/* Tab 2: 双列点击配对 */
+.mt-match-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.mt-match-col {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+.mt-match-col-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 2px;
+}
+.mt-match-card {
+  width: 100%;
+  min-height: 54px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 0.87rem;
+  font-weight: 600;
+  line-height: 1.48;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  transition: transform 0.14s var(--ease), border-color 0.16s ease, background 0.16s ease, opacity 0.25s ease;
+}
+.mt-match-card:hover:not(:disabled) { border-color: var(--primary); background: var(--primary-soft); }
+.mt-match-card.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.mt-match-card.matched {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+  opacity: 0.52;
+  cursor: default;
+}
+.mt-match-card.wrong {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  animation: shakeWrong 0.26s ease;
+}
+.mt-match-sub {
+  display: block;
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--primary);
+  margin-bottom: 2px;
+}
+
+/* Tab 2: 速查对比表 */
+.mt-table-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-xs);
+}
+.mt-table-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.mt-table-head h3 { margin: 0; font-size: 0.94rem; font-weight: 800; }
+.mt-table-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  margin-bottom: 7px;
+  align-items: center;
+  font-size: 0.85rem;
+}
+.mt-table-row:last-child { margin-bottom: 0; }
+.mt-mask-ans {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.82rem;
+  user-select: none;
+  transition: all 0.16s ease;
+}
+.mt-mask-ans:hover { border-color: var(--primary); color: var(--primary); }
+.mt-mask-ans.revealed {
+  border-style: solid;
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--text);
+}
+
+/* Tab 3: 主观题踩分拼装 & 默写 */
+.mt-material-box {
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+.mt-material-toggle {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 9px 13px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mt-material-body {
+  padding: 0 13px 12px;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  line-height: 1.68;
+  white-space: pre-line;
+}
+
+.mt-chip-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 12px 0 14px;
+}
+.mt-chip {
+  min-height: 46px;
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.38;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  transition: transform 0.13s var(--ease), border-color 0.16s ease, background 0.16s ease, opacity 0.2s ease;
+}
+.mt-chip:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  transform: translateY(-1px);
+}
+.mt-chip:active:not(:disabled) { transform: scale(0.97); }
+.mt-chip.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.mt-chip-num {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.mt-chip.hit {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+  animation: pulseCorrect 0.42s var(--ease);
+}
+.mt-chip.wrong-pick {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  text-decoration: line-through;
+  animation: shakeWrong 0.26s ease;
+}
+.mt-chip.missed {
+  border-style: dashed;
+  border-color: var(--info);
+  background: var(--info-soft);
+  color: var(--info);
+}
+.mt-chip.faded {
+  opacity: 0.42;
+}
+
+/* 默写输入框 */
+.mt-dictate-input {
+  width: 100%;
+  min-height: 108px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.95rem;
+  line-height: 1.62;
+  resize: vertical;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.mt-dictate-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.mt-score-card {
+  margin-top: 14px;
+  padding: 15px 16px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  animation: fadeSlideIn 0.2s var(--ease) both;
+}
+.mt-score-card.lv-mastered { border-left-color: var(--success); }
+.mt-score-card.lv-consolidating { border-left-color: var(--warn); }
+.mt-score-card.lv-weak { border-left-color: var(--danger); }
+
+.mt-score-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.mt-score-big {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.mt-mnemonic {
+  margin-top: 9px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.mt-mnemonic span { color: var(--warn); }
+
+.mt-result-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 8px;
+}
+.mt-res-pill {
+  padding: 6px 11px;
+  border-radius: 9px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mt-res-pill.ok { border-color: var(--success); background: var(--success-soft); color: var(--success); }
+.mt-res-pill.miss { border-style: dashed; border-color: var(--info); background: var(--info-soft); color: var(--info); cursor: pointer; }
+.mt-res-pill.trap { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+
+/* 熟练度徽章 */
+.mt-lv { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 7px; font-size: 0.73rem; font-weight: 700; }
+.mt-lv-mastered { background: var(--success-soft); color: var(--success); }
+.mt-lv-consolidating { background: var(--warn-soft); color: var(--warn); }
+.mt-lv-weak { background: var(--danger-soft); color: var(--danger); }
+.mt-lv-unseen { background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted); }
+
+/* 骨架核对分点列表 */
+.mt-point-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+  line-height: 1.66;
+}
+.mt-point-row.is-missed {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.mt-tpl-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  margin-bottom: 10px;
+}
+.mt-tpl-card h4 { margin: 0 0 5px; font-size: 0.9rem; font-weight: 800; color: var(--primary); }
+.mt-tpl-card p { margin: 0; font-size: 0.87rem; line-height: 1.65; color: var(--text-secondary); }
+
+/* 主观题 28 题导航格 */
+.mt-subj-sheet {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.mt-subj-sheet .sheet-num.lv-consolidating {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* Tab 4: 薄弱回炉列表 */
+.mt-weak-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.mt-weak-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 13px 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.16s ease, transform 0.15s var(--ease);
+}
+.mt-weak-item:hover { border-color: var(--primary); transform: translateY(-1px); }
+.mt-weak-main { min-width: 0; flex: 1; }
+.mt-weak-stem { font-weight: 650; font-size: 0.9rem; margin-top: 5px; line-height: 1.5; }
+
+/* 移动端底部固定单手操作栏 */
+.mt-mobile-bar {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .mt-dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 780px) {
+  .mt-dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mt-entry-card { padding: 11px 12px; min-height: 86px; }
+  .mt-match-grid { gap: 8px; }
+  .mt-match-card { padding: 10px 10px; font-size: 0.82rem; min-height: 52px; }
+  .mt-table-row { grid-template-columns: 1fr; gap: 6px; }
+  .mt-pill, .mt-tab-btn { min-height: 44px; min-width: 44px; }
+  /* In-flow sticky footer reserves its full wrapped height, including the safe area. */
+  .mt-mobile-bar {
+    display: flex;
+    position: sticky;
+    margin-inline: -14px;
+    bottom: 0;
+    z-index: 42;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface-glass);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border);
+    gap: 8px;
+    align-items: center;
+  }
+  .mt-mobile-bar .btn {
+    flex: 1;
+    min-height: 46px;
+    font-size: 0.88rem;
+  }
+  .mt-mobile-bar .btn-compact {
+    flex: 0 0 auto;
+    min-width: 44px;
+    padding: 8px 13px;
+  }
+  .option-btn { min-height: 48px; }
+  .mt-chip { min-height: 46px; }
+  .mt-weak-item { flex-direction: column; align-items: stretch; }
+}
+@media (max-width: 400px) {
+  .mt-dash-grid { grid-template-columns: minmax(0, 1fr); }
+  .mt-match-grid { grid-template-columns: minmax(0, 1fr); }
+  .mt-subj-sheet { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mt-mobile-bar { flex-wrap: wrap; }
+  .mt-mobile-bar .btn { min-width: 44px; padding: 8px 10px; font-size: 0.83rem; white-space: normal; }
+}
