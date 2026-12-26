@@ -214,7 +214,14 @@ svg { width: 17px; height: 17px; flex-shrink: 0; display: block; }
   padding: 0 18px;
 }
 
-.topbar-left, .topbar-right { display: flex; align-items: center; gap: 8px; }
+.topbar-left, .topbar-right, .topbar-tools { display: flex; align-items: center; gap: 8px; }
+#btnTopbarMore, #btnXiFullBank, .topbar-tool-label { display: none; }
+#btnXiMengtiTop { white-space: nowrap; }
+#btnXiMengtiTop[aria-current="page"] {
+  color: var(--surface);
+  background: var(--text);
+  border-color: var(--text);
+}
 
 .brand { display: flex; align-items: center; gap: 9px; cursor: pointer; user-select: none; }
 .brand-mark {
@@ -286,7 +293,8 @@ svg { width: 17px; height: 17px; flex-shrink: 0; display: block; }
   background: var(--surface-alt);
   border: 1px solid var(--border);
 }
-.mobile-subject-bar .subj-pill.active { border-color: transparent; }
+.mobile-subject-bar .subj-pill.active { background: var(--accent-grad); border-color: transparent; }
+[data-subject="xi"] .mobile-subject-bar .subj-pill.active { background: var(--text); color: var(--surface); }
 
 /* Command Search Trigger */
 .search-trigger {
@@ -855,6 +863,72 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 3px; border-radi
 .mobile-only { display: none; }
 .sidebar-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(3px); z-index: 45; }
 
+.xi-training-intro { margin-bottom: 14px; }
+.xi-training-nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.xi-training-nav:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.xi-training-nav select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.xi-chapter-name {
+  min-width: 0;
+  font-weight: 750;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xi-chapter-progress { flex-shrink: 0; white-space: nowrap; font-size: .8rem; color: var(--text-secondary); }
+.xi-training-tips {
+  margin-top: 14px;
+  padding: 4px 0 4px 12px;
+  border-inline-start: 3px solid var(--primary);
+}
+.xi-training-tips h1 { margin: 0 0 3px; font-size: .85rem; color: var(--text-secondary); }
+.xi-tip-lead { margin: 0 0 3px; font-size: .94rem; line-height: 1.6; }
+.xi-training-intro summary, .xi-original-explanation summary { color: var(--text-secondary); cursor: pointer; font-size: .82rem; font-weight: 650; }
+.xi-tip-list { margin-block: 6px 0; padding-inline-start: 20px; font-size: .87rem; line-height: 1.6; }
+.xi-tip-list li + li { margin-top: 10px; }
+.xi-tip-list p { margin: 3px 0; }
+.xi-training-quiz #questionCard, #xiFeedback { scroll-margin-top: calc(var(--topbar-h) + 12px); }
+.xi-training-quiz .q-stem { margin-top: 0; overflow-wrap: anywhere; }
+.xi-training-quiz .option-btn > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.xi-training-quiz .option-btn.selected { border-width: 2px; }
+.xi-training-quiz .q-footer #btnNext { margin-inline-start: auto; }
+.xi-multi-result { margin: 4px 0 0; color: var(--text-secondary); font-size: .88rem; font-weight: 650; }
+.xi-question-tip { margin: 8px 0 0; font-size: .91rem; line-height: 1.65; overflow-wrap: anywhere; }
+.xi-question-tip strong, .xi-question-tip span { display: block; }
+.xi-original-explanation { margin-top: 8px; }
+.xi-chapter-complete { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; width: 100%; }
+.xi-complete-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@media (min-width: 961px) {
+  .xi-training-intro { width: calc(100% - 248px); }
+}
+
+@media (max-width: 780px) {
+  .xi-training-intro { margin-bottom: 10px; }
+  .xi-training-quiz .question-card { padding: 12px; }
+  .xi-training-quiz .q-meta { margin-bottom: 8px; }
+  .xi-training-quiz .q-stem { margin-bottom: 10px; font-size: 1rem; line-height: 1.55; }
+  .xi-training-quiz .options-list { gap: 7px; }
+  .xi-training-quiz .option-btn, .xi-training-quiz .options-list.judge-grid .option-btn { min-height: 44px; padding: 8px 10px; }
+  .xi-training-quiz #questionCard, #xiFeedback { scroll-margin-top: calc(var(--topbar-h) + 52px); }
+}
+
 @media (max-width: 1040px) {
   .search-trigger-text, .kbd { display: none; }
   .search-trigger { width: 34px; padding: 0; justify-content: center; border-radius: 9px; }
@@ -867,6 +941,41 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 3px; border-radi
 @media (max-width: 780px) {
   .mobile-only { display: grid; }
   .topbar { padding: 0 12px; gap: 8px; }
+  [data-subject="xi"] .brand-title { white-space: nowrap; }
+  [data-subject="xi"] #btnTopbarMore { display: grid; }
+  [data-subject="xi"] .topbar-tools {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    inset-inline-end: 8px;
+    width: 168px;
+    padding: 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+  }
+  [data-subject="xi"] #btnTopbarMore[aria-expanded="true"] + .topbar-tools { display: grid; gap: 0; }
+  [data-subject="xi"] .topbar .topbar-tools button {
+    display: flex;
+    width: 100%;
+    height: 42px;
+    padding: 6px 10px;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    box-shadow: none;
+    font-size: .88rem;
+    font-weight: 650;
+  }
+  [data-subject="xi"] .topbar-tools .sync-dot { display: none; }
+  [data-subject="xi"] .topbar-tools .search-trigger-text,
+  [data-subject="xi"] .topbar-tools #btnExamQuick span,
+  [data-subject="xi"] .topbar-tool-label { display: inline; }
+  [data-subject="xi"] .topbar-tools #btnXiFullBank { display: flex; border-top: 1px solid var(--border); border-radius: 0; }
   .subject-switcher { display: none; }
   .mobile-subject-bar { display: flex; }
   .sidebar { position: fixed; left: 0; top: var(--topbar-h); z-index: 50; transform: translateX(-100%); transition: transform 0.24s var(--ease); }
@@ -875,6 +984,25 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 3px; border-radi
   .question-card { padding: 17px 16px; }
   .shortcut-hint { display: none; }
   .report-bar-row { grid-template-columns: 110px 1fr 56px; }
+}
+@media (max-width: 480px) {
+  :root { --topbar-h: 46px; }
+  .topbar { padding-inline: 8px; }
+  .topbar-left { flex: 1; min-width: 0; gap: 4px; }
+  .topbar-right, .topbar-tools { flex-shrink: 0; gap: 4px; }
+  .brand, .brand-text { min-width: 0; }
+  .brand-mark { display: none; }
+  .brand-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .83rem; }
+  .topbar .icon-btn, .topbar .search-trigger { width: 30px; min-width: 30px; height: 32px; }
+  :root:not([data-subject="xi"]) .topbar #btnExamQuick { padding-inline: 7px; background: var(--surface-alt); color: var(--text); box-shadow: none; }
+  #btnExamQuick span { display: none; }
+  #btnXiMengtiTop { padding-inline: 6px; font-size: .76rem; white-space: nowrap; }
+  .mobile-subject-bar { gap: 3px; padding-inline: 6px; }
+  .mobile-subject-bar .subj-pill { flex: 1 0 auto; justify-content: center; padding-inline: 5px; }
+  .main-content { padding-inline: 10px; }
+  .xi-training-nav { padding-inline: 8px; gap: 4px; }
+  .xi-chapter-name { font-size: .83rem; }
+  .xi-chapter-progress { font-size: .74rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

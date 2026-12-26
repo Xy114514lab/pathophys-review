@@ -1,18 +1,19 @@
-const CACHE_NAME = 'med-review-v13';
+const CACHE_NAME = 'med-review-v16';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=13',
+  './styles.css?v=16',
   './xi-mengti.css?v=13',
   './data.js?v=13',
   './xi-mengti-data.js?v=13',
   './xi-mengti.js?v=13',
-  './app.js?v=13',
+  './xi144-tips.js?v=16',
+  './app.js?v=16',
   './manifest.json',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

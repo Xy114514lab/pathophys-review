@@ -105,6 +105,7 @@
     });
     SUBJECT_MAP[subj.id] = subj;
   });
+  const xiQuestionsById = new Map((SUBJECT_MAP.xi?._allQuestions || []).map((q) => [q.id, q]));
 
   function normalizeProgress(p) {
     const defSubj = (SUBJECTS[0] && SUBJECTS[0].id) || 'pathophys';
@@ -114,6 +115,9 @@
       theme: (p && p.theme) || 'light',
       lastSubject: (p && p.lastSubject && SUBJECT_MAP[p.lastSubject]) ? p.lastSubject : defSubj,
       lastChapterBySubj: (p && p.lastChapterBySubj) || (p && p.lastChapter ? { pathophys: p.lastChapter } : {}),
+      xiQuestionByChapter: (p && p.xiQuestionByChapter) || {},
+      xiDraftByQuestion: (p && p.xiDraftByQuestion) || {},
+      xiReviewByChapter: (p && p.xiReviewByChapter) || {},
       studyMode: (p && p.studyMode) || 'quiz',
       autoNext: p && typeof p.autoNext === 'boolean' ? p.autoNext : true,
     };
@@ -206,6 +210,7 @@
       const curTs = cur ? Number(cur.ts || 0) : 0;
       if (!cur || rTs > curTs) {
         progress.answers[qid] = { choice: rec.choice || null, ts: rTs };
+        clearXiQuestionActivity(qid);
         changed = true;
       }
     });
@@ -329,6 +334,8 @@
     filterType: 'ALL',
     currentIdx: 0,
     showKeyPoints: true,
+    xiTraining: false,
+    xiTipsExpanded: false,
     multiDraft: new Set(),
     wrongSnapshot: [],
     wrongAttempts: {},
@@ -345,6 +352,12 @@
   const sidebarEl = document.getElementById('sidebar');
   const backdropEl = document.getElementById('sidebarBackdrop');
   const toastEl = document.getElementById('toast');
+  const topbarMoreEl = document.getElementById('btnTopbarMore');
+  const topbarToolsEl = document.getElementById('topbarTools');
+
+  function setTopbarMore(open) {
+    topbarMoreEl.setAttribute('aria-expanded', String(open));
+  }
 
   let toastTimer = null;
   function showToast(msg) {
@@ -421,6 +434,8 @@
 
   function switchSubject(subjId) {
     if (!SUBJECT_MAP[subjId] || subjId === state.subjectId) return;
+    setTopbarMore(false);
+    clearTimeout(autoNextTimer);
     if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
     if (window.XiMengti) window.XiMengti.cleanup();
     state.exam = null;
@@ -432,7 +447,8 @@
     progress.lastSubject = subjId;
     saveProgress();
     applyTheme();
-    render(true);
+    if (subjId === 'xi') openXiTraining();
+    else render(true);
     closeMobileSidebar();
     showToast(`已切换：${curSubj().name}`);
   }
@@ -444,9 +460,10 @@
     document.getElementById('chapterNavLabel').textContent = `${subj.chapters.length} 章目录`;
     document.getElementById('examModalTitle').textContent = `${subj.name} · 模拟抽考`;
 
-    const html = SUBJECTS.map(
-      (s) => `<button class="subj-pill ${s.id === state.subjectId ? 'active' : ''}" data-subj="${esc(s.id)}">${esc(s.shortName || s.name)}</button>`
-    ).join('');
+    const html = SUBJECTS.map((s) => {
+      const selected = s.id === state.subjectId;
+      return `<button class="subj-pill ${selected ? 'active' : ''}" role="tab" aria-selected="${selected}" data-subj="${esc(s.id)}">${esc(s.shortName || s.name)}</button>`;
+    }).join('');
 
     [document.getElementById('subjectSwitcher'), document.getElementById('mobileSubjectBar')].forEach((el) => {
       if (!el) return;
@@ -463,25 +480,23 @@
     const multiCnt = getByType('MULTI', subj).length;
     const judgeCnt = getByType('JUDGE', subj).length;
 
-    const hasXiMengti = subj.id === 'xi' && window.XiMengti && window.XiMengti.isAvailable();
+    const isXi = subj.id === 'xi';
+    const hasFullBank = isXi && window.XiMengti?.isAvailable();
     const topMtBtn = document.getElementById('btnXiMengtiTop');
-    if (topMtBtn) {
-      topMtBtn.classList.toggle('hidden', !hasXiMengti);
-      topMtBtn.classList.toggle('active', state.view === 'mengti');
-    }
+    topMtBtn.classList.toggle('hidden', !isXi);
+    if (isXiTrainingView()) topMtBtn.setAttribute('aria-current', 'page');
+    else topMtBtn.removeAttribute('aria-current');
+    document.getElementById('btnXiFullBank').classList.toggle('hidden', !hasFullBank);
 
     const navItems = [
       { v: 'dashboard', label: '全书总览', dot: '', badge: subj._allQuestions.length, bcls: '' },
       { v: 'wrong', label: '错题本', dot: 'dot-danger', badge: getWrong(subj).length, bcls: 'badge-danger' },
       { v: 'starred', label: '收藏夹', dot: 'dot-warn', badge: getStarred(subj).length, bcls: 'badge-warn' },
     ];
-    if (hasXiMengti) {
-      const weakCnt = window.XiMengti.getWeakTotal();
-      navItems.push({ v: 'mengti', label: '⚡ 蒙题训练营', dot: 'dot-warn', badge: weakCnt > 0 ? `回炉${weakCnt}` : '682+28', bcls: weakCnt > 0 ? 'badge-danger' : '' });
-    }
     if (a2Cnt > 0) navItems.push({ v: 'a2only', label: 'A2 病例专项', dot: 'dot-info', badge: a2Cnt, bcls: '' });
     if (multiCnt > 0) navItems.push({ v: 'multionly', label: '多选题专项', dot: 'dot-warn', badge: multiCnt, bcls: '' });
     if (judgeCnt > 0) navItems.push({ v: 'judgeonly', label: '判断题速刷', dot: 'dot-info', badge: judgeCnt, bcls: '' });
+    if (hasFullBank) navItems.push({ v: 'mengti', label: '全量题库', dot: '', badge: '', bcls: '' });
 
     globalNavEl.innerHTML = navItems
       .map(
@@ -489,7 +504,7 @@
       <button class="nav-item ${state.view === it.v ? 'active' : ''}" data-view="${it.v}">
         <span class="nav-dot ${it.dot}"></span>
         <span class="nav-text">${it.label}</span>
-        <span class="nav-badge ${it.bcls}">${it.badge}</span>
+        ${it.badge !== '' ? `<span class="nav-badge ${it.bcls}">${it.badge}</span>` : ''}
       </button>`
       )
       .join('');
@@ -497,7 +512,7 @@
     globalNavEl.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => {
         const v = btn.dataset.view;
-        if (v === 'dashboard') { if (window.XiMengti) window.XiMengti.cleanup(); state.view = 'dashboard'; render(true); }
+        if (v === 'dashboard') openDashboard();
         else if (v === 'mengti') openXiMengti();
         else openCollection(v);
         closeMobileSidebar();
@@ -519,27 +534,106 @@
 
     chapterNavEl.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => {
-        openChapter(btn.dataset.ch);
+        if (isXi) openXiTraining(btn.dataset.ch);
+        else openChapter(btn.dataset.ch);
         closeMobileSidebar();
       });
     });
   }
 
-  function openChapter(chId, idx = 0, filterType = 'ALL') {
+  function openChapter(chId, idx = 0, { xiTraining = false, persist = true } = {}) {
+    clearTimeout(autoNextTimer);
     if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
     if (window.XiMengti) window.XiMengti.cleanup();
     state.exam = null;
     state.view = 'chapter';
+    state.xiTraining = xiTraining;
+    state.xiTipsExpanded = false;
     state.chapterId = chId;
-    state.filterType = filterType;
+    state.filterType = 'ALL';
     state.currentIdx = idx;
     state.multiDraft.clear();
+    if (xiTraining) restoreXiPosition(curSubj()._chapterMap[chId].questions[idx]);
     progress.lastChapterBySubj[state.subjectId] = chId;
-    saveProgress();
+    if (persist) saveProgress();
     render(true);
   }
 
+  function isXiTrainingView() {
+    return state.subjectId === 'xi' && state.view === 'chapter' && state.xiTraining;
+  }
+
+  function xiQuestionKey(q) {
+    return q.id || q.stem;
+  }
+
+  function getXiReviewQueue(chId) {
+    const queue = progress.xiReviewByChapter[chId];
+    return Array.isArray(queue) ? queue : [];
+  }
+
+  function clearXiQuestionActivity(qid) {
+    const q = xiQuestionsById.get(qid);
+    if (!q) return;
+    const key = xiQuestionKey(q);
+    delete progress.xiDraftByQuestion[key];
+    const queue = getXiReviewQueue(q._chapterId);
+    if (queue.includes(key)) {
+      const remaining = queue.filter((id) => id !== key);
+      if (remaining.length) progress.xiReviewByChapter[q._chapterId] = remaining;
+      else delete progress.xiReviewByChapter[q._chapterId];
+    }
+    if (isXiTrainingView() && getCurrentList()[state.currentIdx] === q) state.multiDraft.clear();
+  }
+
+  function clearXiChapterActivity(ch) {
+    delete progress.xiQuestionByChapter[ch.id];
+    delete progress.xiReviewByChapter[ch.id];
+    ch.questions.forEach((q) => { delete progress.xiDraftByQuestion[xiQuestionKey(q)]; });
+  }
+
+  function restoreXiPosition(q) {
+    if (!q) return;
+    const key = xiQuestionKey(q);
+    progress.xiQuestionByChapter[state.chapterId] = key;
+    const choices = progress.xiDraftByQuestion[key]?.choices;
+    state.multiDraft = new Set(Array.isArray(choices) ? choices : []);
+  }
+
+  function saveXiDraft(q, retry) {
+    const key = xiQuestionKey(q);
+    if (retry || state.multiDraft.size) {
+      progress.xiDraftByQuestion[key] = { choices: [...state.multiDraft], retry };
+    } else {
+      delete progress.xiDraftByQuestion[key];
+    }
+    saveLocalOnly();
+  }
+
+  function getCurrentAnswer(q) {
+    if (state.view === 'wrong') return state.wrongAttempts[q.id];
+    if (isXiTrainingView()) {
+      const key = xiQuestionKey(q);
+      if (progress.xiDraftByQuestion[key]?.retry || getXiReviewQueue(state.chapterId).includes(key)) return null;
+    }
+    return progress.answers[q.id];
+  }
+
+  function openXiTraining(chId = progress.lastChapterBySubj.xi, { questionId = null, persist = true } = {}) {
+    const subj = curSubj();
+    if (subj.id !== 'xi') return;
+    const ch = subj._chapterMap[chId] || subj.chapters[0];
+    if (!ch) return;
+    const savedQuestion = questionId ?? progress.xiQuestionByChapter[ch.id];
+    const savedIdx = ch.questions.findIndex((q) => xiQuestionKey(q) === savedQuestion);
+    const firstUnanswered = ch.questions.findIndex((q) => !progress.answers[q.id]?.choice);
+    openChapter(ch.id, savedIdx >= 0 ? savedIdx : Math.max(0, firstUnanswered), { xiTraining: true, persist });
+    setTopbarMore(false);
+    closeMobileSidebar();
+  }
+
   function openCollection(viewName) {
+    clearTimeout(autoNextTimer);
     if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
     if (window.XiMengti) window.XiMengti.cleanup();
     state.exam = null;
@@ -553,12 +647,21 @@
     render(true);
   }
 
-  function openXiMengti(tab) {
+  function openDashboard() {
+    clearTimeout(autoNextTimer);
+    if (state.exam?.timerId) clearInterval(state.exam.timerId);
+    if (window.XiMengti) window.XiMengti.cleanup();
+    state.exam = null;
+    state.view = 'dashboard';
+    render(true);
+  }
+
+  function openXiMengti() {
     if (curSubj().id !== 'xi' || !window.XiMengti || !window.XiMengti.isAvailable()) return;
+    clearTimeout(autoNextTimer);
     if (state.exam && state.exam.timerId) clearInterval(state.exam.timerId);
     state.exam = null;
     state.view = 'mengti';
-    if (tab) window.XiMengti.openTab(tab);
     render(true);
   }
 
@@ -569,7 +672,7 @@
     const lastChId = progress.lastChapterBySubj[subj.id];
     const resumeCh = lastChId && subj._chapterMap[lastChId] ? subj._chapterMap[lastChId] : subj.chapters[0];
 
-    const hasXiMengti = subj.id === 'xi' && window.XiMengti && window.XiMengti.isAvailable();
+    const isXi = subj.id === 'xi';
 
     mainEl.innerHTML = `
       <section class="hero-card">
@@ -580,7 +683,6 @@
           </div>
           <div class="hero-actions">
             ${resumeCh ? `<button class="btn btn-primary" id="btnResume">继续：第${resumeCh.num}章</button>` : ''}
-            ${hasXiMengti ? `<button class="btn btn-outline mt-topbar-btn" id="btnDashMengti">⚡ 蒙题训练营</button>` : ''}
             <button class="btn btn-outline" id="btnDashRecite">背题速览</button>
           </div>
         </div>
@@ -604,8 +706,6 @@
         </div>
         <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
       </section>
-
-      ${hasXiMengti ? window.XiMengti.renderDashboardSection() : ''}
 
       <div class="section-head">
         <h2>全书 ${subj.chapters.length} 章精选</h2>
@@ -638,9 +738,10 @@
       </section>
     `;
 
-    document.getElementById('btnResume')?.addEventListener('click', () => { if (resumeCh) openChapter(resumeCh.id); });
-    document.getElementById('btnDashMengti')?.addEventListener('click', () => openXiMengti());
-    if (hasXiMengti) window.XiMengti.bindDashboardSection(mainEl, (tab) => openXiMengti(tab));
+    document.getElementById('btnResume')?.addEventListener('click', () => {
+      if (isXi) openXiTraining();
+      else if (resumeCh) openChapter(resumeCh.id);
+    });
     document.getElementById('btnDashRecite')?.addEventListener('click', () => {
       progress.studyMode = 'recite';
       saveProgress();
@@ -648,7 +749,7 @@
     });
 
     mainEl.querySelectorAll('.chapter-card').forEach((card) => {
-      card.addEventListener('click', () => openChapter(card.dataset.ch));
+      card.addEventListener('click', () => isXi ? openXiTraining(card.dataset.ch) : openChapter(card.dataset.ch));
       card.addEventListener('pointermove', (e) => {
         const r = card.getBoundingClientRect();
         card.style.setProperty('--mx', `${e.clientX - r.left}px`);
@@ -665,11 +766,68 @@
     return { text: 'A1 单选', cls: 'badge-a1' };
   }
 
+  function getXiChapterTips(ch) {
+    const chapters = window.XI144_TIPS;
+    return Array.isArray(chapters) ? chapters[ch.num - 1] : null;
+  }
+
+  function renderXiChapterIntro(ch, chapterTips) {
+    const chapterStats = getStats(ch.questions);
+    const options = curSubj().chapters.map((chapter) => {
+      const st = getStats(chapter.questions);
+      return `<option value="${esc(chapter.id)}" ${chapter === ch ? 'selected' : ''}>第 ${chapter.num} 章 · ${esc(chapter.title)} · 已练 ${st.done}/${st.total}</option>`;
+    }).join('');
+    const tips = chapterTips?.tips || [];
+    const first = tips[0];
+    return `
+      <section class="xi-training-intro" aria-label="蒙题训练营">
+        <div class="xi-training-nav">
+          <span class="xi-chapter-name" aria-hidden="true">第 ${ch.num} 章 · ${esc(chapterTips?.title || ch.title)}</span>
+          <span class="xi-chapter-progress" aria-hidden="true">已练 ${chapterStats.done}/${chapterStats.total} ▾</span>
+          <select id="xiChapterSelect" aria-label="切换训练章节">${options}</select>
+        </div>
+        <div class="xi-training-tips">
+          <h1>本章先看这招</h1>
+          ${first ? `
+          <p class="xi-tip-lead"><strong>${esc(first.cue)}</strong> · ${esc(first.method)}</p>
+          <details id="xiMoreTips" ${state.xiTipsExpanded ? 'open' : ''}>
+            <summary>更多技巧</summary>
+            <ul class="xi-tip-list">${tips.map((tip, index) => `<li>
+              ${index ? `<p><strong>${esc(tip.cue)}</strong> · ${esc(tip.method)}</p>` : ''}
+              ${tip.trap ? `<p><strong>易错点</strong> · ${esc(tip.trap)}</p>` : ''}
+              ${tip.example ? `<p><strong>例子</strong> · ${esc(tip.example)}</p>` : ''}
+            </li>`).join('')}</ul>
+          </details>` : '<p class="xi-tip-lead">先圈出题干限定词，再排除答非所问的选项。</p>'}
+        </div>
+      </section>`;
+  }
+
+  function findNextXiQuestion(list) {
+    const remaining = getXiReviewQueue(state.chapterId);
+    const isPending = (q, idx) => idx !== state.currentIdx && (remaining.length
+      ? remaining.includes(xiQuestionKey(q))
+      : !progress.answers[q.id]?.choice);
+    const next = list.findIndex((q, idx) => idx > state.currentIdx && isPending(q, idx));
+    return next >= 0 ? next : list.findIndex(isPending);
+  }
+
+  function reviewXiWrong(list) {
+    const wrong = list.filter((q) => {
+      const choice = progress.answers[q.id]?.choice;
+      return choice && !isAnswerCorrect(q, choice);
+    }).map(xiQuestionKey);
+    if (!wrong.length) return;
+    progress.xiReviewByChapter[state.chapterId] = wrong;
+    gotoIdx(list.findIndex((q) => xiQuestionKey(q) === wrong[0]), { force: true });
+  }
+
   function renderQuizView(animateSlide = false) {
     const subj = curSubj();
     const list = getCurrentList();
     const isChapter = state.view === 'chapter';
     const ch = isChapter ? subj._chapterMap[state.chapterId] : null;
+    const isXiTraining = !!ch && isXiTrainingView();
+    const chapterTips = isXiTraining ? getXiChapterTips(ch) : null;
 
     const titleMap = {
       chapter: ch ? `第 ${ch.num} 章 · ${ch.title}` : '',
@@ -726,9 +884,9 @@
         </div>`;
     } else {
       const isWrongView = state.view === 'wrong';
-      const rawRec = isWrongView ? state.wrongAttempts[q.id] : progress.answers[q.id];
+      const rawRec = getCurrentAnswer(q);
       const rec = rawRec && rawRec.choice ? rawRec : null;
-      const isRecite = progress.studyMode === 'recite';
+      const isRecite = !isXiTraining && progress.studyMode === 'recite';
       const revealed = isRecite || !!rec;
       const isCorrect = rec ? isAnswerCorrect(q, rec.choice) : false;
       const isStar = isStarredActive(progress.starred[q.id]);
@@ -750,7 +908,7 @@
           }
           const keyDisp = isJudge ? (letter === 'A' ? '✓' : '✕') : letter;
           return `
-            <button class="${cls}" data-letter="${letter}" ${revealed && !isRecite ? 'disabled' : ''}>
+            <button class="${cls}" data-letter="${letter}" ${isMulti && !revealed ? `aria-pressed="${state.multiDraft.has(letter)}"` : ''} ${revealed && !isRecite ? 'disabled' : ''}>
               <span class="option-key">${keyDisp}</span>
               <span>${esc(opt)}</span>
             </button>`;
@@ -759,26 +917,43 @@
 
       const multiBtnHtml =
         isMulti && !revealed
-          ? `<div class="multi-submit-bar"><button class="btn btn-primary" id="btnSubmitMulti" ${state.multiDraft.size === 0 ? 'disabled' : ''}>确认提交（已选 ${[...state.multiDraft].sort().join('') || '0'}）</button></div>`
+          ? `<div class="multi-submit-bar"><button class="btn btn-primary" id="btnSubmitMulti" ${state.multiDraft.size === 0 ? 'disabled' : ''}>${
+            isXiTraining
+              ? (state.multiDraft.size ? `提交答案（已选 ${state.multiDraft.size} 项）` : '提交答案')
+              : `确认提交（已选 ${[...state.multiDraft].sort().join('') || '0'}）`
+          }</button></div>`
           : '';
 
       const ansDisp = isJudge ? (q.answer === 'A' ? '正确' : '错误') : q.answer;
       const userDisp = rec ? (isJudge ? (rec.choice === 'A' ? '正确' : '错误') : rec.choice) : '';
+      const questionTip = rec && chapterTips?.byId?.[xiQuestionKey(q)];
+      const explanation = esc(q.explanation || '暂无解析');
+      const showMultiResult = isXiTraining && isMulti && rec;
+      const missed = showMultiResult ? [...ansSet].filter((letter) => !userSet.has(letter)).join('') : '';
+      const extra = showMultiResult ? [...userSet].filter((letter) => !ansSet.has(letter)).join('') : '';
 
       const expHtml = revealed
         ? `
-        <div class="explanation-box ${rec && !isCorrect ? 'is-wrong' : ''}">
+        <div class="explanation-box ${rec && !isCorrect ? 'is-wrong' : ''}" ${isXiTraining ? 'id="xiFeedback" tabindex="-1"' : ''}>
           <div class="exp-head">
             <span>${
               isRecite
                 ? `参考答案：${ansDisp}`
+                : isXiTraining
+                ? (isCorrect ? `答对了 · ${ansDisp}` : `正确答案是 ${ansDisp}`)
                 : isCorrect
                 ? `回答正确 · 答案：${ansDisp}`
                 : `回答错误 · 你选了 ${userDisp}，正确答案：${ansDisp}`
             }</span>
             ${rec && !isRecite ? `<button class="btn btn-ghost btn-xs" id="btnRedoOne">重做</button>` : ''}
           </div>
-          <div class="exp-body">${esc(q.explanation || '暂无解析')}</div>
+          ${showMultiResult ? `<p class="xi-multi-result">
+            你选 ${[...userSet].join('')}${missed ? ` · 漏选 ${missed}` : ''}${extra ? ` · 错选 ${extra}` : ''}
+          </p>` : ''}
+          ${questionTip ? `
+            <p class="xi-question-tip"><strong>怎么看出来的</strong><span>${esc(questionTip)}</span></p>
+            ${q.explanation ? `<details class="xi-original-explanation"><summary>原题解析</summary><div class="exp-body">${explanation}</div></details>` : ''}
+          ` : `<div class="exp-body">${explanation}</div>`}
         </div>`
         : '';
 
@@ -794,20 +969,34 @@
 
       const nextCh = isChapter && ch ? subj.chapters.find((c) => c.num === ch.num + 1) : null;
       const pctBar = list.length ? Math.round(((state.currentIdx + 1) / list.length) * 100) : 0;
+      const nextXiIdx = isXiTraining && rec ? findNextXiQuestion(list) : -1;
+      const xiComplete = isXiTraining && rec && nextXiIdx < 0;
+      const xiFooter = xiComplete
+        ? `<div class="xi-chapter-complete">
+            <strong>本章已练完</strong>
+            <div class="xi-complete-actions">
+              ${getStats(list).wrong ? '<button class="btn btn-outline" id="btnXiReviewWrong">复习错题</button>' : ''}
+              ${nextCh
+                ? '<button class="btn btn-primary" id="btnNextChapter">下一章</button>'
+                : '<button class="btn btn-primary" id="btnXiChapterProgress">查看各章进度</button>'}
+            </div>
+          </div>`
+        : `${state.currentIdx > 0 ? '<button class="btn btn-outline" id="btnPrev">上一题</button>' : ''}
+          ${rec ? '<button class="btn btn-primary" id="btnNext">下一题</button>' : ''}`;
 
       bodyHtml = `
-        <div class="quiz-layout">
+        <div class="quiz-layout ${isXiTraining ? 'xi-training-quiz' : ''}">
           <article class="question-card ${animateSlide ? 'anim-slide' : ''}" id="questionCard">
-            <div class="q-top-bar"><div class="q-top-bar-fill" style="width:${pctBar}%"></div></div>
+            ${isXiTraining ? '' : `<div class="q-top-bar"><div class="q-top-bar-fill" style="width:${pctBar}%"></div></div>`}
             <div class="q-meta">
               <div class="q-badges">
                 <span class="badge ${tl.cls}">${tl.text}</span>
-                <span class="badge badge-tag">${esc(q.tag || '核心考点')}</span>
+                ${isXiTraining ? '' : `<span class="badge badge-tag">${esc(q.tag || '核心考点')}</span>`}
                 ${!isChapter ? `<span class="badge badge-tag">第${q._chapterNum}章</span>` : ''}
                 ${q.corrected ? `<span class="badge badge-fix">已医学勘误</span>` : ''}
               </div>
               <div style="display:flex;align-items:center;gap:8px;">
-                <span class="muted">${state.currentIdx + 1} / ${list.length}</span>
+                <span class="muted">${isXiTraining ? `第 ${state.currentIdx + 1} 题` : `${state.currentIdx + 1} / ${list.length}`}</span>
                 <button class="btn btn-ghost btn-sm" id="btnStar" title="收藏 (S)">
                   <svg class="btn-ico" viewBox="0 0 24 24" fill="${isStar ? 'var(--warn)' : 'none'}" stroke="${isStar ? 'var(--warn)' : 'currentColor'}" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                   <span>${isStar ? '已收藏' : '收藏'}</span>
@@ -815,12 +1004,12 @@
               </div>
             </div>
 
-            <div class="q-stem">${esc(q.stem)}</div>
+            ${isXiTraining ? `<h2 class="q-stem" id="xiQuestionStem" tabindex="-1">${esc(q.stem)}</h2>` : `<div class="q-stem">${esc(q.stem)}</div>`}
             <div class="options-list ${isJudge ? 'judge-grid' : ''}" id="optionsList">${optionsHtml}</div>
             ${multiBtnHtml}
             ${expHtml}
 
-            <div class="q-footer">
+            ${isXiTraining ? (xiFooter.trim() ? `<div class="q-footer">${xiFooter}</div>` : '') : `<div class="q-footer">
               <button class="btn btn-outline" id="btnPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>上一题</button>
               <span class="shortcut-hint">A-E / 1-5 选答 · ←/→ 切题 · 手机左右滑切题</span>
               ${
@@ -828,7 +1017,7 @@
                   ? `<button class="btn btn-primary" id="btnNextChapter">下一章 →</button>`
                   : `<button class="btn btn-primary" id="btnNext" ${state.currentIdx >= list.length - 1 ? 'disabled' : ''}>下一题</button>`
               }
-            </div>
+            </div>`}
           </article>
 
           <aside class="sheet-card">
@@ -843,6 +1032,7 @@
     }
 
     mainEl.innerHTML = `
+      ${isXiTraining ? renderXiChapterIntro(ch, chapterTips) : `
       <div class="quiz-header">
         <div class="quiz-title-wrap">
           <h1>${esc(titleMap[state.view] || '')}</h1>
@@ -857,15 +1047,19 @@
           </div>
         </div>
       </div>
-      ${keyPointsHtml}
+      ${keyPointsHtml}`}
       ${bodyHtml}
     `;
 
+    document.getElementById('xiChapterSelect')?.addEventListener('change', (e) => openXiTraining(e.target.value));
+    document.getElementById('xiMoreTips')?.addEventListener('toggle', (e) => {
+      if (e.target.isConnected) state.xiTipsExpanded = e.target.open;
+    });
     document.getElementById('btnToggleKP')?.addEventListener('click', () => { state.showKeyPoints = !state.showKeyPoints; renderQuizView(false); });
     document.querySelectorAll('#filterSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { state.filterType = b.dataset.f; state.currentIdx = 0; state.multiDraft.clear(); renderQuizView(true); }));
     document.getElementById('btnAutoNext')?.addEventListener('click', () => { progress.autoNext = !progress.autoNext; saveProgress(); renderQuizView(false); showToast(progress.autoNext ? '已开启：答对自动下一题' : '已关闭自动切题'); });
     document.querySelectorAll('#modeSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { progress.studyMode = b.dataset.m; saveProgress(); renderQuizView(false); }));
-    document.getElementById('btnBackDash')?.addEventListener('click', () => { state.view = 'dashboard'; render(true); });
+    document.getElementById('btnBackDash')?.addEventListener('click', openDashboard);
 
     if (q) {
       document.querySelectorAll('#optionsList .option-btn').forEach((btn) => {
@@ -874,13 +1068,20 @@
       document.getElementById('btnSubmitMulti')?.addEventListener('click', () => submitMultiAnswer(q));
       document.getElementById('btnStar')?.addEventListener('click', () => toggleStar(q.id));
       document.getElementById('btnRedoOne')?.addEventListener('click', () => {
+        state.multiDraft.clear();
+        if (isXiTraining) {
+          saveXiDraft(q, true);
+          renderQuizView(false);
+          focusXiQuestion();
+          return;
+        }
         if (state.view === 'wrong') {
           delete state.wrongAttempts[q.id];
         } else {
           progress.answers[q.id] = { choice: null, ts: Date.now() };
+          clearXiQuestionActivity(q.id);
           saveProgress();
         }
-        state.multiDraft.clear();
         updateSidebar();
         renderQuizView(false);
       });
@@ -889,16 +1090,25 @@
         showToast('已刷新剩余错题，开始新一轮重做');
       });
       document.getElementById('btnPrev')?.addEventListener('click', () => gotoIdx(state.currentIdx - 1));
-      document.getElementById('btnNext')?.addEventListener('click', () => gotoIdx(state.currentIdx + 1));
+      document.getElementById('btnNext')?.addEventListener('click', () => {
+        if (isXiTraining) gotoIdx(findNextXiQuestion(list));
+        else gotoIdx(state.currentIdx + 1);
+      });
+      document.getElementById('btnXiReviewWrong')?.addEventListener('click', () => reviewXiWrong(list));
+      document.getElementById('btnXiChapterProgress')?.addEventListener('click', openDashboard);
       document.getElementById('btnNextChapter')?.addEventListener('click', () => {
         const nextCh = ch ? subj.chapters.find((c) => c.num === ch.num + 1) : null;
-        if (nextCh) openChapter(nextCh.id);
+        if (nextCh) {
+          if (isXiTraining) openXiTraining(nextCh.id);
+          else openChapter(nextCh.id);
+        }
       });
       document.querySelectorAll('#sheetGrid .sheet-num').forEach((b) => b.addEventListener('click', () => gotoIdx(Number(b.dataset.idx))));
       document.getElementById('btnResetChapter')?.addEventListener('click', () => {
         if (!ch) return;
         const now = Date.now();
         ch.questions.forEach((item) => { progress.answers[item.id] = { choice: null, ts: now }; });
+        if (subj.id === 'xi') clearXiChapterActivity(ch);
         saveProgress();
         state.currentIdx = 0;
         state.multiDraft.clear();
@@ -923,13 +1133,31 @@
     }
   }
 
-  function gotoIdx(newIdx) {
+  function focusXiQuestion() {
+    const stem = document.getElementById('xiQuestionStem');
+    if (!stem) return;
+    stem.focus({ preventScroll: true });
+    const card = stem.closest('.question-card');
+    const header = document.getElementById('mobileSubjectBar');
+    const headerBottom = header.offsetHeight ? header.getBoundingClientRect().bottom : document.querySelector('.topbar').offsetHeight;
+    const top = card.getBoundingClientRect().top;
+    if (top < headerBottom || top > window.innerHeight - 160) {
+      card.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }
+
+  function gotoIdx(newIdx, { force = false } = {}) {
     const list = getCurrentList();
-    if (newIdx < 0 || newIdx >= list.length || newIdx === state.currentIdx) return;
+    if (newIdx < 0 || newIdx >= list.length || (newIdx === state.currentIdx && !force)) return;
     clearTimeout(autoNextTimer);
     state.currentIdx = newIdx;
     state.multiDraft.clear();
+    if (isXiTrainingView()) {
+      restoreXiPosition(list[newIdx]);
+      saveLocalOnly();
+    }
     renderQuizView(true);
+    if (isXiTrainingView()) focusXiQuestion();
   }
 
   let autoNextTimer = null;
@@ -938,11 +1166,24 @@
     if (state.view === 'wrong') {
       state.wrongAttempts[q.id] = rec;
     }
+    clearXiQuestionActivity(q.id);
     progress.answers[q.id] = rec;
     state.multiDraft.clear();
     saveProgress();
     updateSidebar();
     renderQuizView(false);
+    const feedback = document.getElementById('xiFeedback');
+    if (feedback) {
+      feedback.focus({ preventScroll: true });
+      const footer = feedback.parentElement.querySelector('.q-footer');
+      const overflow = (footer || feedback).getBoundingClientRect().bottom - window.innerHeight;
+      if (overflow > 0) {
+        const feedbackTop = feedback.getBoundingClientRect().top;
+        const safeTop = document.querySelector('.topbar').offsetHeight + document.getElementById('mobileSubjectBar').offsetHeight;
+        window.scrollBy({ top: Math.max(0, Math.min(overflow + 12, feedbackTop - safeTop - 12)), behavior: 'instant' });
+      }
+      return;
+    }
     if (progress.autoNext && isAnswerCorrect(q, choice)) {
       clearTimeout(autoNextTimer);
       autoNextTimer = setTimeout(() => {
@@ -954,24 +1195,26 @@
     }
   }
 
-  function hasAnswered(qId) {
-    const r = state.view === 'wrong' ? state.wrongAttempts[qId] : progress.answers[qId];
-    return !!(r && r.choice);
+  function hasAnswered(q) {
+    return !!getCurrentAnswer(q)?.choice;
   }
 
-  function handleSelectOption(q, letter) {
-    if (progress.studyMode === 'recite' || hasAnswered(q.id)) return;
+  function handleSelectOption(q, letter, { shortcut = false } = {}) {
+    if ((progress.studyMode === 'recite' && !isXiTrainingView()) || hasAnswered(q)) return;
     if (q.type === 'MULTI') {
       if (state.multiDraft.has(letter)) state.multiDraft.delete(letter);
       else state.multiDraft.add(letter);
+      if (isXiTrainingView()) saveXiDraft(q, !!progress.xiDraftByQuestion[xiQuestionKey(q)]?.retry);
       renderQuizView(false);
+      if (shortcut && state.multiDraft.size) document.getElementById('btnSubmitMulti')?.focus();
+      else if (!shortcut && isXiTrainingView()) document.querySelector(`#optionsList [data-letter="${letter}"]`)?.focus({ preventScroll: true });
       return;
     }
     commitAnswer(q, letter);
   }
 
   function submitMultiAnswer(q) {
-    if (!state.multiDraft.size || hasAnswered(q.id)) return;
+    if (!state.multiDraft.size || hasAnswered(q)) return;
     commitAnswer(q, [...state.multiDraft].sort().join(''));
   }
 
@@ -1042,7 +1285,8 @@
         const ch = subj._chapterMap[el.dataset.ch];
         const idx = ch ? ch.questions.findIndex((x) => x.id === el.dataset.qid) : 0;
         searchModal.classList.add('hidden');
-        openChapter(el.dataset.ch, Math.max(0, idx), 'ALL');
+        if (subj.id === 'xi') openXiTraining(el.dataset.ch, { questionId: el.dataset.qid });
+        else openChapter(el.dataset.ch, Math.max(0, idx));
       });
     });
   }
@@ -1103,7 +1347,10 @@
     clearInterval(state.exam.timerId);
     state.exam.questions.forEach((q) => {
       const c = state.exam.answers[q.id];
-      if (c) progress.answers[q.id] = { choice: normAns(c), ts: Date.now() };
+      if (c) {
+        progress.answers[q.id] = { choice: normAns(c), ts: Date.now() };
+        clearXiQuestionActivity(q.id);
+      }
     });
     saveProgress();
     updateSidebar();
@@ -1257,7 +1504,7 @@
       window.XiMengti.render(mainEl, {
         onUpdateSidebar: updateSidebar,
         showToast,
-        onBackDashboard: () => { state.view = 'dashboard'; render(true); },
+        onBackDashboard: () => openXiTraining(),
       });
     } else renderQuizView(true);
     if (scrollTop) window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1288,8 +1535,8 @@
       : JSON.parse(text);
     const answers = {};
     Object.entries(obj.answers || obj.a || {}).forEach(([qid, rec]) => {
-      const c = typeof rec === 'string' ? rec : rec && rec.choice;
-      if (c) answers[qid] = { choice: normAns(c), ts: (rec && rec.ts) || Date.now() };
+      const choice = normAns(typeof rec === 'string' ? rec : rec?.choice);
+      if (choice) answers[qid] = { choice, ts: rec?.ts || Date.now() };
     });
     const starred = {};
     if (Array.isArray(obj.s)) obj.s.forEach((qid) => (starred[qid] = true));
@@ -1300,6 +1547,13 @@
   function applyImportedMemory(decoded, mode) {
     progress.answers = mode === 'replace' ? decoded.answers : { ...(progress.answers || {}), ...decoded.answers };
     progress.starred = mode === 'replace' ? decoded.starred : { ...(progress.starred || {}), ...decoded.starred };
+    if (mode === 'replace') {
+      progress.xiDraftByQuestion = {};
+      progress.xiReviewByChapter = {};
+      state.multiDraft.clear();
+    } else {
+      Object.keys(decoded.answers).forEach(clearXiQuestionActivity);
+    }
     saveProgress();
     render(false);
     updateSyncSummary();
@@ -1389,6 +1643,15 @@
       progress.answers[q.id] = { choice: null, ts: now };
       progress.starred[q.id] = { v: false, ts: now };
     });
+    if (subj.id === 'xi') {
+      progress.xiQuestionByChapter = {};
+      progress.xiDraftByQuestion = {};
+      progress.xiReviewByChapter = {};
+      if (isXiTrainingView()) {
+        state.currentIdx = 0;
+        state.multiDraft.clear();
+      }
+    }
     saveProgress();
     syncModal.classList.add('hidden');
     render(false);
@@ -1396,8 +1659,23 @@
   });
 
   // Global bindings
-  document.getElementById('btnHome').addEventListener('click', () => { if (window.XiMengti) window.XiMengti.cleanup(); state.view = 'dashboard'; render(true); });
-  document.getElementById('btnXiMengtiTop')?.addEventListener('click', () => openXiMengti());
+  document.getElementById('btnHome').addEventListener('click', openDashboard);
+  document.getElementById('btnHome').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openDashboard();
+    }
+  });
+  document.getElementById('btnXiMengtiTop')?.addEventListener('click', () => openXiTraining());
+  document.getElementById('btnXiFullBank').addEventListener('click', openXiMengti);
+  topbarMoreEl.addEventListener('click', () => setTopbarMore(topbarMoreEl.getAttribute('aria-expanded') !== 'true'));
+  document.addEventListener('click', (e) => {
+    if (topbarMoreEl.getAttribute('aria-expanded') === 'true' && !topbarMoreEl.contains(e.target)) {
+      if (topbarToolsEl.contains(e.target) && !e.target.closest('button')) return;
+      if (topbarToolsEl.contains(document.activeElement)) topbarMoreEl.focus();
+      setTopbarMore(false);
+    }
+  });
   document.getElementById('btnThemeToggle').addEventListener('click', () => { progress.theme = progress.theme === 'dark' ? 'light' : 'dark'; saveProgress(); applyTheme(); });
   document.getElementById('btnSidebarToggle').addEventListener('click', () => { sidebarEl.classList.toggle('open'); backdropEl.classList.toggle('hidden'); });
   backdropEl.addEventListener('click', closeMobileSidebar);
@@ -1415,15 +1693,22 @@
   document.getElementById('btnStartExam').addEventListener('click', startExam);
 
   document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearchModal(); return; }
+    if (e.defaultPrevented) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearchModal(); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     if (e.key === 'Escape') {
+      if (topbarMoreEl.getAttribute('aria-expanded') === 'true') {
+        setTopbarMore(false);
+        topbarMoreEl.focus();
+      }
       searchModal.classList.add('hidden');
       examModal.classList.add('hidden');
       syncModal.classList.add('hidden');
       if (state.view === 'mengti' && window.XiMengti) window.XiMengti.handleKeydown(e);
       return;
     }
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.target.closest?.('input, textarea, select') || e.target.isContentEditable) return;
+    if (topbarToolsEl.contains(e.target) && topbarMoreEl.getAttribute('aria-expanded') === 'true') return;
     if (!examModal.classList.contains('hidden') || !syncModal.classList.contains('hidden') || !searchModal.classList.contains('hidden')) return;
 
     if (state.view === 'mengti' && window.XiMengti) {
@@ -1436,11 +1721,12 @@
       const q = list[state.currentIdx];
       if (!q) return;
       const k = e.key.toUpperCase();
-      if (LETTERS.includes(k) && LETTERS.indexOf(k) < q.options.length) handleSelectOption(q, k);
-      else if (['1', '2', '3', '4', '5'].includes(e.key) && Number(e.key) <= q.options.length) handleSelectOption(q, LETTERS[Number(e.key) - 1]);
+      if (LETTERS.includes(k) && LETTERS.indexOf(k) < q.options.length) handleSelectOption(q, k, { shortcut: true });
+      else if (['1', '2', '3', '4', '5'].includes(e.key) && Number(e.key) <= q.options.length) handleSelectOption(q, LETTERS[Number(e.key) - 1], { shortcut: true });
       else if (k === 'S') toggleStar(q.id);
-      else if (e.key === 'Enter') {
-        if (q.type === 'MULTI' && !hasAnswered(q.id) && state.multiDraft.size > 0) submitMultiAnswer(q);
+      else if (e.key === 'Enter' && !e.target.closest?.('button, summary')) {
+        if (q.type === 'MULTI' && !hasAnswered(q) && state.multiDraft.size > 0) submitMultiAnswer(q);
+        else if (isXiTrainingView()) document.getElementById('btnNext')?.click();
         else gotoIdx(state.currentIdx + 1);
       } else if (e.key === 'ArrowRight') gotoIdx(state.currentIdx + 1);
       else if (e.key === 'ArrowLeft') gotoIdx(state.currentIdx - 1);
@@ -1448,5 +1734,6 @@
   });
 
   applyTheme();
-  render(true);
+  if (curSubj().id === 'xi') openXiTraining(undefined, { persist: false });
+  else render(true);
 })();
