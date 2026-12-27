@@ -189,7 +189,7 @@
   <!-- Toast 提示 -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="data.js?v=13"></script>
+  <script src="data.js?v=18"></script>
   <script src="xi-mengti-data.js?v=13"></script>
   <script src="xi-mengti.js?v=13"></script>
   <script src="xi144-tips.js?v=16"></script>
@@ -199,7 +199,7 @@
       if (navigator.serviceWorker.controller) {
         navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
       }
-      navigator.serviceWorker.register('./sw.js?v=17').then((reg) => reg.update()).catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=18').then((reg) => reg.update()).catch(() => {});
     }
   </script>
 </body>
