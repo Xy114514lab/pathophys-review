@@ -1006,7 +1006,7 @@
                 ${isXiTraining || isSprint ? '' : `<span class="badge badge-tag">${esc(q.tag || '核心考点')}</span>`}
                 ${!isChapter && !isSprint ? `<span class="badge badge-tag">第${q._chapterNum}章</span>` : ''}
                 ${q.corrected && !isSprint ? `<span class="badge badge-fix">已医学勘误</span>` : ''}
-                ${isSprint ? `<span class="badge badge-tag">${sprint.retry === q.id ? '重练' : isJudge ? '原题改编' : '原题精选'}</span>` : ''}
+                ${isSprint ? `<span class="badge badge-tag">${sprint.retry === q.id ? '重练' : isJudge ? '原题改编' : '精选单选'}</span>` : ''}
               </div>
               <div style="display:flex;align-items:center;gap:8px;">
                 <span class="muted">${isXiTraining ? `第 ${state.currentIdx + 1} 题` : `${state.currentIdx + 1} / ${list.length}`}</span>
@@ -1093,8 +1093,8 @@
         }));
         document.getElementById('btnSprintReset').addEventListener('click', () => {
           if (!confirm('仅清空本机「GPT帮你赌题」的 70 题进度？原题库记录和收藏将保留。')) return;
-          for (const id of Object.keys(sprint.answers)) delete sprint.answers[id];
-          gotoIdx(0, { force: true });
+          sprint.reset();
+          syncSprintView(true);
         });
       }
       document.querySelectorAll('#optionsList .option-btn').forEach((btn) => {
@@ -1183,6 +1183,17 @@
     }
   }
 
+  function syncSprintView(changedRound) {
+    if (changedRound) sprint.retry = null;
+    if (state.view !== 'sprint') return;
+    if (changedRound) {
+      state.currentIdx = sprint.position;
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    renderQuizView(false);
+  }
+  sprint?.onChange(syncSprintView);
+
   function gotoIdx(newIdx, { force = false, retry = false } = {}) {
     const list = getCurrentList();
     if (newIdx < 0 || newIdx >= list.length || (newIdx === state.currentIdx && !force)) return;
@@ -1191,7 +1202,7 @@
     state.multiDraft.clear();
     if (state.view === 'sprint') {
       sprint.retry = retry ? list[newIdx].id : null;
-      sprint.save(newIdx);
+      if (!sprint.save(newIdx)) return syncSprintView(true);
     }
     if (isXiTrainingView()) {
       restoreXiPosition(list[newIdx]);
@@ -1213,8 +1224,7 @@
     }
     if (state.view === 'sprint') {
       sprint.retry = null;
-      sprint.answers[q.id] = rec;
-      sprint.save(state.currentIdx);
+      if (!sprint.save(state.currentIdx, rec.choice)) return syncSprintView(true);
     } else {
       clearXiQuestionActivity(q.id);
       progress.answers[q.id] = rec;
@@ -1775,7 +1785,7 @@
       if (LETTERS.includes(k) && LETTERS.indexOf(k) < q.options.length) handleSelectOption(q, k, { shortcut: true });
       else if (['1', '2', '3', '4', '5'].includes(e.key) && Number(e.key) <= q.options.length) handleSelectOption(q, LETTERS[Number(e.key) - 1], { shortcut: true });
       else if (k === 'S' && state.view !== 'sprint') toggleStar(q.id);
-      else if (e.key === 'Enter' && !e.target.closest?.('button, summary')) {
+      else if (e.key === 'Enter' && !e.target.closest?.('button, summary, a[href]')) {
         if (q.type === 'MULTI' && !hasAnswered(q) && state.multiDraft.size > 0) submitMultiAnswer(q);
         else if (isXiTrainingView() || state.view === 'sprint') document.getElementById('btnNext')?.click();
         else gotoIdx(state.currentIdx + 1);

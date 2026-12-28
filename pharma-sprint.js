@@ -1,4 +1,4 @@
-// 题源均指向勘误后的药理学原题。选择题沿用题干、选项、答案与解析。
+// 题源均指向勘误后的药理学原题。专项修订不改变原题库与答题键。
 (() => {
   'use strict';
 
@@ -104,8 +104,34 @@
       '异烟肼干扰维生素B₆代谢，功能性缺乏可表现为手足麻木等周围神经症状。', '抗结核药适合按受累器官和相关维生素配对。', '手足麻木提示周围神经受累，辨色障碍则要想到视神经。'],
   ];
 
+  // 按病例摘要重新标注。药物分类、一般用药条件等单句问法归入 A1。
+  const cases = new Set(['p03-01', 'p04-08', 'p06-13', 'p12-10', 'p16-13', 'p16-17', 'p19-11', 'p21-04']);
+  const clarifications = {
+    'p06-12': {
+      explanation: '酚妥拉明阻断α受体后，肾上腺素的缩血管作用减弱，β₂介导的舒血管作用可占优势，使升压反应转为降压。心脏的β₁受体仍可受到激动。',
+    },
+    'p07-10': {
+      explanation: '拉贝洛尔既阻断α₁受体，又非选择性阻断β受体。前者降低外周血管阻力，后者可减弱反射性心动过速。其余选项均缺少这种α₁阻断作用。',
+    },
+    'p17-02': {
+      explanation: '强心苷抑制心肌细胞膜上的钠钾泵，使细胞内可用于收缩的钙增加，产生正性肌力作用。减慢心率还可由迷走神经作用增强所致，不能简单归为收缩力增强的后果。',
+    },
+    'p23-06': {
+      stem: '下列哪种药物通过抑制小肠刷状缘α-葡萄糖苷酶，延缓糖类消化并减缓餐后血糖升高？',
+      explanation: '阿卡波糖抑制小肠刷状缘α-葡萄糖苷酶，使寡糖和双糖分解成可吸收单糖的速度减慢，从而降低餐后血糖峰值。',
+      trap: '二甲双胍也可能减慢小肠葡萄糖吸收。区分两者要看题干指定的酶和消化步骤。',
+    },
+    'p27-19': {
+      explanation: '庆大霉素属于氨基糖苷类，可引起肾毒性和耳毒性。用药期间需关注肾功能及听力、前庭功能的变化。阿奇霉素属于大环内酯类。',
+    },
+    'p29-20': {
+      explanation: '磺胺甲噁唑抑制细菌二氢蝶酸合成酶，甲氧苄啶抑制二氢叶酸还原酶。两药依次阻断叶酸代谢的两个环节，发挥协同抗菌作用，对部分敏感菌可呈杀菌作用。',
+    },
+  };
+
   // 仅在答后提供查阅链接。原题和解析离线可用。
   const references = {
+    'p29-20': ['MSD 手册', 'https://www.msdmanuals.com/professional/infectious-diseases/bacteria-and-antibacterial-medications/trimethoprim-and-sulfamethoxazole'],
     'p03-01': ['MSD 手册', 'https://www.msdmanuals.com/professional/injuries-poisoning/poisoning/organophosphate-poisoning-and-carbamate-poisoning'],
     'p06-07': ['英国复苏委员会', 'https://www.resus.org.uk/sites/default/files/2021-05/Emergency%20Treatment%20of%20Anaphylaxis%20May%202021_0.pdf#page=28'],
     'p06-13': ['SSC 成人脓毒症指南', 'https://www.sccm.org/SCCM/media/SCCM/PDFs/SSC-Adult-Quick-Guide-Infographic-2026.pdf#page=1'],
@@ -115,6 +141,10 @@
     'p16-17': ['KDIGO 指南', 'https://kdigo.org/wp-content/uploads/2023/12/KDIGO-2022-Diabetes-Guideline.pdf#page=21'],
   };
   const labels = {
+    'p06-12': '5725a519-3ad6-7e5e-e063-6394a90a111f',
+    'p07-10': '733d6e32-ac90-4796-bf25-9d5887c897a5',
+    'p23-06': 'd1b627e1-d78d-47dd-93f5-2bf4998466ba',
+    'p27-19': '84f6eb1c-a287-489a-8c3e-aa5954cf1992',
     'p02-08': '189762b1-608a-4240-b1b5-0db3278224bb',
     'p03-02': '6080b3f2-526e-5920-e063-6394a90afb6d',
     'p05-05': '42aba196-ccd8-4479-b95c-85811e913c12',
@@ -123,7 +153,7 @@
     'p11-02': 'e9d6a9e9-ba25-4c25-9b03-25897a3ac5f3',
     'p13-06': 'c550b92e-de54-4599-9534-bd3022b0a86d',
     'p17-01': 'e23bf2a6-1c24-44c4-8135-e469900f84b2',
-    'p17-02': 'dba3b3f7-3ff2-4996-8653-b0e54a398bf9',
+    'p17-02': '2620c791-109a-428b-ae10-0803d3be113a',
     'p17-13': 'dba3b3f7-3ff2-4996-8653-b0e54a398bf9',
     'p19-01': 'a4f02fa1-3281-46fa-bd52-323e2644b6f8',
     'p20-08': '2edf6d35-5cf3-b7ff-e063-6394a90a4f33',
@@ -139,33 +169,98 @@
   window.createPharmaSprint = (subject, esc) => {
     const source = new Map(subject._allQuestions.map(q => [q.id, q]));
     const list = [
-      ...singles.map(([id, why, trap]) => ({ ...source.get(id), why, trap })),
+      ...singles.map(([id, why, trap]) => ({
+        ...source.get(id), type: cases.has(id) ? 'A2' : 'A1', why, trap, ...clarifications[id],
+      })),
       ...judges.map(([id, stem, truth, explanation, why, trap]) => ({
         ...source.get(id), type: 'JUDGE', stem, answer: truth ? 'A' : 'B',
         options: ['正确', '错误'], explanation, why, trap,
       })),
     ];
-    const key = 'pharma_sprint_v1';
+    // Each attempt writes just its own key. Switching questions writes only the
+    // cursor. A reset changes the namespace before the previous round is retired.
+    const legacyKey = 'pharma_sprint_v1';
+    const roundKey = 'pharma_sprint_v2';
+    const prefix = round => roundKey + ':' + round + ':';
+    const readRound = () => localStorage.getItem(roundKey) || 'initial';
     const answers = {};
     let position = 0;
+    let round = 'initial';
     let unsaved = false;
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) || '{}');
-      for (const [index, q] of list.entries()) {
-        const choice = saved?.answers?.[q.id]?.choice;
-        if (typeof choice === 'string' && choice.length === 1 && 'ABCDE'.slice(0, q.options.length).includes(choice)) {
-          answers[q.id] = { choice };
-        }
-        if (q.id === saved?.current) position = index;
-      }
-    } catch { unsaved = true; }
 
-    function save(index) {
-      position = index;
+    function refresh() {
+      const previous = round;
       try {
-        localStorage.setItem(key, JSON.stringify({ current: list[index].id, answers }));
+        round = readRound();
+        const base = prefix(round);
+        let legacy;
+        if (round === 'initial') {
+          try { legacy = JSON.parse(localStorage.getItem(legacyKey)); } catch {}
+        }
+        const current = localStorage.getItem(base + 'current') || legacy?.current;
+        position = Math.max(0, list.findIndex(q => q.id === current));
+        for (const q of list) {
+          const choice = localStorage.getItem(base + q.id) ?? legacy?.answers?.[q.id]?.choice;
+          if (typeof choice === 'string' && choice.length === 1 && 'ABCDE'.slice(0, q.options.length).includes(choice)) {
+            answers[q.id] = { choice };
+          } else delete answers[q.id];
+        }
         unsaved = false;
       } catch { unsaved = true; }
+      return previous !== round;
+    }
+    refresh();
+
+    function save(index, choice) {
+      const id = list[index].id;
+      try {
+        // The other tab's storage event may still be queued, e.g. on resume.
+        if (readRound() !== round) { refresh(); return false; }
+        const base = prefix(round);
+        if (choice) localStorage.setItem(base + id, choice);
+        localStorage.setItem(base + 'current', id);
+        if (readRound() !== round) { refresh(); return false; }
+        unsaved = false;
+      } catch { unsaved = true; }
+      if (choice) answers[id] = { choice };
+      position = index;
+      return true;
+    }
+
+    function reset() {
+      const old = prefix(round);
+      const next = Date.now() + '-' + Math.random().toString(36).slice(2);
+      try {
+        if (readRound() !== round) { refresh(); return; }
+        localStorage.setItem(roundKey, next);
+        round = next;
+        for (const q of list) localStorage.removeItem(old + q.id);
+        localStorage.removeItem(old + 'current');
+        localStorage.removeItem(legacyKey);
+        unsaved = false;
+      } catch { unsaved = true; }
+      for (const q of list) delete answers[q.id];
+      position = 0;
+    }
+
+    function onChange(notify) {
+      function update() {
+        const changedRound = refresh();
+        notify(changedRound);
+      }
+      window.addEventListener('storage', ({ key }) => {
+        if (!key || key === roundKey || (key === legacyKey && round === 'initial') ||
+            key.startsWith(prefix(round))) {
+          if (key === prefix(round) + 'current') {
+            // Remember where to resume without moving the active tab.
+            try {
+              const id = localStorage.getItem(key);
+              position = Math.max(0, list.findIndex(q => q.id === id));
+            } catch { unsaved = true; }
+          } else update();
+        }
+      });
+      window.addEventListener('pageshow', e => { if (e.persisted) update(); });
     }
 
     function header() {
@@ -191,7 +286,7 @@
           </div>
           <details>
             <summary>选题依据 · 药理学 30 章 · ${unsaved ? '暂时无法保存进度' : '本机独立保存'}</summary>
-            <p>按勘误后的 400 道题和 101 条章节要点，优先选反复出现的机制、病例选药、禁忌与易混药。前 50 题为原题，后 20 题取自另外 20 道原题，改编为单一判断。供期末自测，不代表考试命中率。</p>
+            <p>根据勘误后的 400 道题和 101 条章节要点，优先选反复出现的机制、病例选药、禁忌与易混药。前 50 题为精选单选，按病例摘要标注 A2，第 39 题细化了提问条件。后 20 题由另 20 道原题改编。供期末自测，不代表考试命中率。</p>
             <p>传出神经 18 题 · 中枢与镇痛 12 题 · 心血管、利尿与血液 19 题 · 内分泌 6 题 · 抗感染 15 题。</p>
             <p>点题型跳至该组未答题。以每题最近一次答案计分，重练只影响本专项。进度不参与同步和原题库统计。</p>
           </details>
@@ -203,9 +298,10 @@
       return `<div class="sprint-notes">
         <p><strong>押题理由</strong> ${esc(q.why)}</p>
         <p><strong>易错点</strong> ${esc(q.trap)}</p>
-        <p class="sprint-source">${q.type === 'JUDGE' ? '改编自' : '原题'} · 药理学 ${esc(q._chapterTitle)} · ${esc(q.id)}
+        <p class="sprint-source">${q.type === 'JUDGE' ? '改编自' : clarifications[q.id]?.stem ? '题干细化' : clarifications[q.id] ? '解析修订' : '原题'} · 药理学 ${esc(q._chapterTitle)} · ${esc(q.id)}
           ${q.corrected ? ' · 原题已勘误' : ''}
           ${ref ? ` · <a href="${esc(ref[1])}" target="_blank" rel="noopener noreferrer">${esc(ref[0])} ↗</a>` : ''}
+          ${q.id === 'p23-06' ? ' · <a href="https://pubmed.ncbi.nlm.nih.gov/27761984/" target="_blank" rel="noopener noreferrer">二甲双胍研究 ↗</a>' : ''}
         </p>
       </div>`;
     }
@@ -224,6 +320,6 @@
       return next >= 0 ? next : list.findIndex(matches);
     }
 
-    return { list, answers, retry: null, save, header, notes, target, get position() { return position; } };
+    return { list, answers, retry: null, save, reset, onChange, header, notes, target, get position() { return position; } };
   };
 })();

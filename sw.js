@@ -1,4 +1,4 @@
-const CACHE_NAME = 'med-review-v19';
+const CACHE_NAME = 'med-review-v20';
 const ASSETS = [
   './',
   './index.html',
@@ -8,8 +8,8 @@ const ASSETS = [
   './xi-mengti-data.js?v=13',
   './xi-mengti.js?v=13',
   './xi144-tips.js?v=16',
-  './pharma-sprint.js?v=19',
-  './app.js?v=19',
+  './pharma-sprint.js?v=20',
+  './app.js?v=20',
   './manifest.json',
 ];
 
