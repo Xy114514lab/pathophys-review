@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="核心复习站" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=16" />
+  <link rel="stylesheet" href="styles.css?v=19" />
   <link rel="stylesheet" href="xi-mengti.css?v=17" />
 </head>
 <body>
@@ -193,13 +193,14 @@
   <script src="xi-mengti-data.js?v=13"></script>
   <script src="xi-mengti.js?v=13"></script>
   <script src="xi144-tips.js?v=16"></script>
-  <script src="app.js?v=16"></script>
+  <script src="pharma-sprint.js?v=19"></script>
+  <script src="app.js?v=19"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       if (navigator.serviceWorker.controller) {
         navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
       }
-      navigator.serviceWorker.register('./sw.js?v=18').then((reg) => reg.update()).catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=19').then((reg) => reg.update()).catch(() => {});
     }
   </script>
 </body>

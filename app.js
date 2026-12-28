@@ -106,6 +106,7 @@
     SUBJECT_MAP[subj.id] = subj;
   });
   const xiQuestionsById = new Map((SUBJECT_MAP.xi?._allQuestions || []).map((q) => [q.id, q]));
+  const sprint = SUBJECT_MAP.pharma && window.createPharmaSprint?.(SUBJECT_MAP.pharma, esc);
 
   function normalizeProgress(p) {
     const defSubj = (SUBJECTS[0] && SUBJECTS[0].id) || 'pathophys';
@@ -329,7 +330,7 @@
 
   const state = {
     subjectId: progress.lastSubject,
-    view: 'dashboard', // dashboard | chapter | wrong | starred | a2only | multionly | judgeonly | exam
+    view: 'dashboard', // dashboard | chapter | wrong | starred | a2only | sprint | multionly | judgeonly | exam
     chapterId: null,
     filterType: 'ALL',
     currentIdx: 0,
@@ -415,6 +416,7 @@
     else if (state.view === 'wrong') list = state.wrongSnapshot;
     else if (state.view === 'starred') list = getStarred(subj);
     else if (state.view === 'a2only') list = getByType('A2', subj);
+    else if (state.view === 'sprint') list = sprint.list;
     else if (state.view === 'multionly') list = getByType('MULTI', subj);
     else if (state.view === 'judgeonly') list = getByType('JUDGE', subj);
 
@@ -494,6 +496,7 @@
       { v: 'starred', label: '收藏夹', dot: 'dot-warn', badge: getStarred(subj).length, bcls: 'badge-warn' },
     ];
     if (a2Cnt > 0) navItems.push({ v: 'a2only', label: 'A2 病例专项', dot: 'dot-info', badge: a2Cnt, bcls: '' });
+    if (subj.id === 'pharma' && sprint) navItems.push({ v: 'sprint', label: 'GPT帮你赌题', dot: 'dot-warn', badge: sprint.list.length, bcls: 'badge-warn' });
     if (multiCnt > 0) navItems.push({ v: 'multionly', label: '多选题专项', dot: 'dot-warn', badge: multiCnt, bcls: '' });
     if (judgeCnt > 0) navItems.push({ v: 'judgeonly', label: '判断题速刷', dot: 'dot-info', badge: judgeCnt, bcls: '' });
     if (hasFullBank) navItems.push({ v: 'mengti', label: '全量题库', dot: '', badge: '', bcls: '' });
@@ -611,6 +614,7 @@
   }
 
   function getCurrentAnswer(q) {
+    if (state.view === 'sprint') return sprint.retry === q.id ? null : sprint.answers[q.id];
     if (state.view === 'wrong') return state.wrongAttempts[q.id];
     if (isXiTrainingView()) {
       const key = xiQuestionKey(q);
@@ -638,7 +642,7 @@
     if (window.XiMengti) window.XiMengti.cleanup();
     state.exam = null;
     state.view = viewName;
-    state.currentIdx = 0;
+    state.currentIdx = viewName === 'sprint' ? sprint.position : 0;
     state.multiDraft.clear();
     if (viewName === 'wrong') {
       state.wrongSnapshot = getWrong(curSubj()).slice();
@@ -824,6 +828,7 @@
   function renderQuizView(animateSlide = false) {
     const subj = curSubj();
     const list = getCurrentList();
+    const isSprint = state.view === 'sprint';
     const isChapter = state.view === 'chapter';
     const ch = isChapter ? subj._chapterMap[state.chapterId] : null;
     const isXiTraining = !!ch && isXiTrainingView();
@@ -886,7 +891,7 @@
       const isWrongView = state.view === 'wrong';
       const rawRec = getCurrentAnswer(q);
       const rec = rawRec && rawRec.choice ? rawRec : null;
-      const isRecite = !isXiTraining && progress.studyMode === 'recite';
+      const isRecite = !isSprint && !isXiTraining && progress.studyMode === 'recite';
       const revealed = isRecite || !!rec;
       const isCorrect = rec ? isAnswerCorrect(q, rec.choice) : false;
       const isStar = isStarredActive(progress.starred[q.id]);
@@ -934,7 +939,7 @@
 
       const expHtml = revealed
         ? `
-        <div class="explanation-box ${rec && !isCorrect ? 'is-wrong' : ''}" ${isXiTraining ? 'id="xiFeedback" tabindex="-1"' : ''}>
+        <div class="explanation-box ${rec && !isCorrect ? 'is-wrong' : ''}" ${isXiTraining ? 'id="xiFeedback" tabindex="-1"' : isSprint ? 'id="sprintFeedback" tabindex="-1"' : ''}>
           <div class="exp-head">
             <span>${
               isRecite
@@ -954,21 +959,28 @@
             <p class="xi-question-tip"><strong>怎么看出来的</strong><span>${esc(questionTip)}</span></p>
             ${q.explanation ? `<details class="xi-original-explanation"><summary>原题解析</summary><div class="exp-body">${explanation}</div></details>` : ''}
           ` : `<div class="exp-body">${explanation}</div>`}
+          ${isSprint ? sprint.notes(q) : ''}
         </div>`
         : '';
 
       const sheetHtml = list
         .map((item, idx) => {
-          const r = isWrongView ? state.wrongAttempts[item.id] : progress.answers[item.id];
+          const r = isSprint ? sprint.answers[item.id] : isWrongView ? state.wrongAttempts[item.id] : progress.answers[item.id];
           let cls = 'sheet-num';
           if (idx === state.currentIdx) cls += ' current';
           if (r && r.choice) cls += isAnswerCorrect(item, r.choice) ? ' done-ok' : ' done-err';
-          return `<button class="${cls}" data-idx="${idx}">${idx + 1}</button>`;
+          const status = !r?.choice ? '未答' : isAnswerCorrect(item, r.choice) ? '正确' : '错误';
+          const accessibility = isSprint ? `aria-label="第${idx + 1}题，${status}" aria-current="${idx === state.currentIdx ? 'step' : 'false'}"` : '';
+          return `<button class="${cls}" data-idx="${idx}" ${accessibility}>${idx + 1}</button>`;
         })
         .join('');
 
       const nextCh = isChapter && ch ? subj.chapters.find((c) => c.num === ch.num + 1) : null;
-      const pctBar = list.length ? Math.round(((state.currentIdx + 1) / list.length) * 100) : 0;
+      const completed = isSprint ? Object.keys(sprint.answers).length : state.currentIdx + 1;
+      const pctBar = list.length ? Math.round((completed / list.length) * 100) : 0;
+      const jumpToGap = isSprint && state.currentIdx === list.length - 1 && list.some(item => !sprint.answers[item.id] && item !== q);
+      const sprintComplete = isSprint && completed === list.length && rec;
+      const remainingErrors = sprintComplete ? list.filter(item => sprint.answers[item.id].choice !== item.answer).length : 0;
       const nextXiIdx = isXiTraining && rec ? findNextXiQuestion(list) : -1;
       const xiComplete = isXiTraining && rec && nextXiIdx < 0;
       const xiFooter = xiComplete
@@ -985,34 +997,39 @@
           ${rec ? '<button class="btn btn-primary" id="btnNext">下一题</button>' : ''}`;
 
       bodyHtml = `
-        <div class="quiz-layout ${isXiTraining ? 'xi-training-quiz' : ''}">
+        <div class="quiz-layout ${isXiTraining ? 'xi-training-quiz' : isSprint ? 'sprint-quiz' : ''}">
           <article class="question-card ${animateSlide ? 'anim-slide' : ''}" id="questionCard">
             ${isXiTraining ? '' : `<div class="q-top-bar"><div class="q-top-bar-fill" style="width:${pctBar}%"></div></div>`}
             <div class="q-meta">
               <div class="q-badges">
                 <span class="badge ${tl.cls}">${tl.text}</span>
-                ${isXiTraining ? '' : `<span class="badge badge-tag">${esc(q.tag || '核心考点')}</span>`}
-                ${!isChapter ? `<span class="badge badge-tag">第${q._chapterNum}章</span>` : ''}
-                ${q.corrected ? `<span class="badge badge-fix">已医学勘误</span>` : ''}
+                ${isXiTraining || isSprint ? '' : `<span class="badge badge-tag">${esc(q.tag || '核心考点')}</span>`}
+                ${!isChapter && !isSprint ? `<span class="badge badge-tag">第${q._chapterNum}章</span>` : ''}
+                ${q.corrected && !isSprint ? `<span class="badge badge-fix">已医学勘误</span>` : ''}
+                ${isSprint ? `<span class="badge badge-tag">${sprint.retry === q.id ? '重练' : isJudge ? '原题改编' : '原题精选'}</span>` : ''}
               </div>
               <div style="display:flex;align-items:center;gap:8px;">
                 <span class="muted">${isXiTraining ? `第 ${state.currentIdx + 1} 题` : `${state.currentIdx + 1} / ${list.length}`}</span>
-                <button class="btn btn-ghost btn-sm" id="btnStar" title="收藏 (S)">
+                ${isSprint ? '' : `<button class="btn btn-ghost btn-sm" id="btnStar" title="收藏 (S)">
                   <svg class="btn-ico" viewBox="0 0 24 24" fill="${isStar ? 'var(--warn)' : 'none'}" stroke="${isStar ? 'var(--warn)' : 'currentColor'}" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                   <span>${isStar ? '已收藏' : '收藏'}</span>
-                </button>
+                </button>`}
               </div>
             </div>
 
-            ${isXiTraining ? `<h2 class="q-stem" id="xiQuestionStem" tabindex="-1">${esc(q.stem)}</h2>` : `<div class="q-stem">${esc(q.stem)}</div>`}
+            ${isXiTraining || isSprint ? `<h2 class="q-stem" id="${isSprint ? 'sprintStem' : 'xiQuestionStem'}" tabindex="-1">${esc(q.stem)}</h2>` : `<div class="q-stem">${esc(q.stem)}</div>`}
             <div class="options-list ${isJudge ? 'judge-grid' : ''}" id="optionsList">${optionsHtml}</div>
             ${multiBtnHtml}
             ${expHtml}
 
             ${isXiTraining ? (xiFooter.trim() ? `<div class="q-footer">${xiFooter}</div>` : '') : `<div class="q-footer">
               <button class="btn btn-outline" id="btnPrev" ${state.currentIdx === 0 ? 'disabled' : ''}>上一题</button>
-              <span class="shortcut-hint">A-E / 1-5 选答 · ←/→ 切题 · 手机左右滑切题</span>
+              ${sprintComplete ? `<span class="sprint-score">本轮答对 ${completed - remainingErrors}/${completed}</span>` :
+                '<span class="shortcut-hint">A-E / 1-5 选答 · ←/→ 切题 · 手机左右滑切题</span>'}
               ${
+                sprintComplete && remainingErrors ? '<button class="btn btn-primary" data-sprint="wrong">重练错题</button>' :
+                sprintComplete && state.currentIdx === list.length - 1 ? '<button class="btn btn-outline" id="btnSprintSheet">看答题卡</button>' :
+                jumpToGap ? '<button class="btn btn-primary" id="btnNext">继续未答</button>' :
                 state.currentIdx >= list.length - 1 && nextCh
                   ? `<button class="btn btn-primary" id="btnNextChapter">下一章 →</button>`
                   : `<button class="btn btn-primary" id="btnNext" ${state.currentIdx >= list.length - 1 ? 'disabled' : ''}>下一题</button>`
@@ -1023,6 +1040,7 @@
           <aside class="sheet-card">
             <div class="sheet-title">
               <span>答题卡</span>
+              ${isSprint ? '<button class="btn btn-ghost btn-xs" id="btnSprintReset">重置专项</button>' : ''}
               ${isChapter ? `<button class="btn btn-ghost btn-xs" id="btnResetChapter">重置本章</button>` : ''}
               ${isWrongView ? `<button class="btn btn-ghost btn-xs" id="btnRestartWrong">再刷一轮</button>` : ''}
             </div>
@@ -1032,7 +1050,7 @@
     }
 
     mainEl.innerHTML = `
-      ${isXiTraining ? renderXiChapterIntro(ch, chapterTips) : `
+      ${isSprint ? sprint.header() : isXiTraining ? renderXiChapterIntro(ch, chapterTips) : `
       <div class="quiz-header">
         <div class="quiz-title-wrap">
           <h1>${esc(titleMap[state.view] || '')}</h1>
@@ -1062,12 +1080,30 @@
     document.getElementById('btnBackDash')?.addEventListener('click', openDashboard);
 
     if (q) {
+      if (isSprint) {
+        document.getElementById('btnSprintSheet')?.addEventListener('click', () => {
+          const current = document.querySelector('#sheetGrid .current');
+          current.focus({ preventScroll: true });
+          current.scrollIntoView({ block: 'center' });
+        });
+        mainEl.querySelectorAll('[data-sprint]').forEach(btn => btn.addEventListener('click', () => {
+          const action = btn.dataset.sprint;
+          const index = sprint.target(action, state.currentIdx);
+          if (index >= 0) gotoIdx(index, { force: true, retry: action === 'wrong' });
+        }));
+        document.getElementById('btnSprintReset').addEventListener('click', () => {
+          if (!confirm('仅清空本机「GPT帮你赌题」的 70 题进度？原题库记录和收藏将保留。')) return;
+          for (const id of Object.keys(sprint.answers)) delete sprint.answers[id];
+          gotoIdx(0, { force: true });
+        });
+      }
       document.querySelectorAll('#optionsList .option-btn').forEach((btn) => {
         btn.addEventListener('click', () => handleSelectOption(q, btn.dataset.letter));
       });
       document.getElementById('btnSubmitMulti')?.addEventListener('click', () => submitMultiAnswer(q));
       document.getElementById('btnStar')?.addEventListener('click', () => toggleStar(q.id));
       document.getElementById('btnRedoOne')?.addEventListener('click', () => {
+        if (isSprint) return gotoIdx(state.currentIdx, { force: true, retry: true });
         state.multiDraft.clear();
         if (isXiTraining) {
           saveXiDraft(q, true);
@@ -1092,6 +1128,7 @@
       document.getElementById('btnPrev')?.addEventListener('click', () => gotoIdx(state.currentIdx - 1));
       document.getElementById('btnNext')?.addEventListener('click', () => {
         if (isXiTraining) gotoIdx(findNextXiQuestion(list));
+        else if (isSprint && state.currentIdx === list.length - 1) gotoIdx(list.findIndex(item => !sprint.answers[item.id]));
         else gotoIdx(state.currentIdx + 1);
       });
       document.getElementById('btnXiReviewWrong')?.addEventListener('click', () => reviewXiWrong(list));
@@ -1146,18 +1183,26 @@
     }
   }
 
-  function gotoIdx(newIdx, { force = false } = {}) {
+  function gotoIdx(newIdx, { force = false, retry = false } = {}) {
     const list = getCurrentList();
     if (newIdx < 0 || newIdx >= list.length || (newIdx === state.currentIdx && !force)) return;
     clearTimeout(autoNextTimer);
     state.currentIdx = newIdx;
     state.multiDraft.clear();
+    if (state.view === 'sprint') {
+      sprint.retry = retry ? list[newIdx].id : null;
+      sprint.save(newIdx);
+    }
     if (isXiTrainingView()) {
       restoreXiPosition(list[newIdx]);
       saveLocalOnly();
     }
     renderQuizView(true);
     if (isXiTrainingView()) focusXiQuestion();
+    if (state.view === 'sprint') {
+      document.getElementById('sprintStem').focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
   }
 
   let autoNextTimer = null;
@@ -1166,13 +1211,19 @@
     if (state.view === 'wrong') {
       state.wrongAttempts[q.id] = rec;
     }
-    clearXiQuestionActivity(q.id);
-    progress.answers[q.id] = rec;
+    if (state.view === 'sprint') {
+      sprint.retry = null;
+      sprint.answers[q.id] = rec;
+      sprint.save(state.currentIdx);
+    } else {
+      clearXiQuestionActivity(q.id);
+      progress.answers[q.id] = rec;
+      saveProgress();
+      updateSidebar();
+    }
     state.multiDraft.clear();
-    saveProgress();
-    updateSidebar();
     renderQuizView(false);
-    const feedback = document.getElementById('xiFeedback');
+    const feedback = document.getElementById('xiFeedback') || document.getElementById('sprintFeedback');
     if (feedback) {
       feedback.focus({ preventScroll: true });
       const footer = feedback.parentElement.querySelector('.q-footer');
@@ -1200,7 +1251,7 @@
   }
 
   function handleSelectOption(q, letter, { shortcut = false } = {}) {
-    if ((progress.studyMode === 'recite' && !isXiTrainingView()) || hasAnswered(q)) return;
+    if ((progress.studyMode === 'recite' && !isXiTrainingView() && state.view !== 'sprint') || hasAnswered(q)) return;
     if (q.type === 'MULTI') {
       if (state.multiDraft.has(letter)) state.multiDraft.delete(letter);
       else state.multiDraft.add(letter);
@@ -1716,17 +1767,17 @@
       return;
     }
 
-    if (['chapter', 'wrong', 'starred', 'a2only', 'multionly', 'judgeonly'].includes(state.view)) {
+    if (['chapter', 'wrong', 'starred', 'a2only', 'multionly', 'judgeonly', 'sprint'].includes(state.view)) {
       const list = getCurrentList();
       const q = list[state.currentIdx];
       if (!q) return;
       const k = e.key.toUpperCase();
       if (LETTERS.includes(k) && LETTERS.indexOf(k) < q.options.length) handleSelectOption(q, k, { shortcut: true });
       else if (['1', '2', '3', '4', '5'].includes(e.key) && Number(e.key) <= q.options.length) handleSelectOption(q, LETTERS[Number(e.key) - 1], { shortcut: true });
-      else if (k === 'S') toggleStar(q.id);
+      else if (k === 'S' && state.view !== 'sprint') toggleStar(q.id);
       else if (e.key === 'Enter' && !e.target.closest?.('button, summary')) {
         if (q.type === 'MULTI' && !hasAnswered(q) && state.multiDraft.size > 0) submitMultiAnswer(q);
-        else if (isXiTrainingView()) document.getElementById('btnNext')?.click();
+        else if (isXiTrainingView() || state.view === 'sprint') document.getElementById('btnNext')?.click();
         else gotoIdx(state.currentIdx + 1);
       } else if (e.key === 'ArrowRight') gotoIdx(state.currentIdx + 1);
       else if (e.key === 'ArrowLeft') gotoIdx(state.currentIdx - 1);

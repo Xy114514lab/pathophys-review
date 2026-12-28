@@ -1,14 +1,15 @@
-const CACHE_NAME = 'med-review-v18';
+const CACHE_NAME = 'med-review-v19';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=16',
+  './styles.css?v=19',
   './xi-mengti.css?v=17',
   './data.js?v=18',
   './xi-mengti-data.js?v=13',
   './xi-mengti.js?v=13',
   './xi144-tips.js?v=16',
-  './app.js?v=16',
+  './pharma-sprint.js?v=19',
+  './app.js?v=19',
   './manifest.json',
 ];
 

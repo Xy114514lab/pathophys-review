@@ -1004,6 +1004,40 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 3px; border-radi
   .xi-chapter-name { font-size: .83rem; }
   .xi-chapter-progress { font-size: .74rem; }
 }
+/* 药理学专项 */
+.sprint-head { margin-bottom: 14px; }
+.sprint-head .quiz-header { margin-bottom: 4px; }
+.sprint-head details { font-size: .83rem; line-height: 1.65; color: var(--text-secondary); }
+.sprint-head summary { cursor: pointer; padding-block: 6px; }
+.sprint-head details p, .sprint-notes p { margin: 5px 0; }
+.sprint-quiz .q-stem { margin-top: 0; }
+.sprint-quiz .question-card, .sprint-quiz .option-btn span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.sprint-notes { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--border-strong); font-size: .88rem; line-height: 1.65; }
+.sprint-notes strong { margin-right: 4px; }
+.sprint-source { font-size: .8rem; color: var(--text-secondary); }
+.sprint-source a { color: inherit; text-underline-offset: 3px; }
+.sprint-quiz .sheet-num.current { outline: 2px solid var(--text); outline-offset: 1px; }
+.sprint-quiz .q-footer { flex-wrap: wrap; }
+.sprint-score { color: var(--text-secondary); font-size: .84rem; font-weight: 700; }
+.sprint-quiz .sheet-num[data-idx="50"] { grid-column: 1; }
+@media (max-width: 1100px), (pointer: coarse) {
+  .sprint-quiz { grid-template-columns: minmax(0, 1fr); }
+  .sprint-quiz .sheet-card { position: static; max-height: none; }
+  .sprint-quiz .sheet-grid { grid-template-columns: repeat(auto-fit, minmax(42px, 1fr)); }
+  .sprint-quiz .sheet-num, .sprint-quiz .btn, .sprint-head .btn, .sprint-quiz .option-btn { min-height: 44px; }
+  .sprint-quiz .shortcut-hint { display: none; }
+}
+@media (max-width: 480px) {
+  .sprint-head .quiz-header { gap: 8px; }
+  .sprint-head .toolbar-controls { gap: 5px; }
+  .sprint-head .btn { padding: 5px 8px; }
+  .sprint-quiz .options-list { gap: 8px; }
+  .sprint-quiz .option-btn, .sprint-quiz .judge-grid .option-btn { padding: 9px; gap: 8px; }
+  .sprint-quiz .q-stem { margin-bottom: 12px; font-size: 1rem; line-height: 1.6; }
+  .sprint-quiz .explanation-box { padding: 10px; }
+  .sprint-score { order: -1; flex-basis: 100%; text-align: center; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
