@@ -86,7 +86,8 @@
     return null;
   }
 
-  const RAW = window.PATHOPHYS_DATA || { subjects: [] };
+  const RAW = window.PATHOPHYS_DATA;
+  if (!Array.isArray(RAW?.subjects) || !RAW.subjects.length) throw new Error('Missing question bank');
   const SUBJECTS = Array.isArray(RAW.subjects) && RAW.subjects.length ? RAW.subjects : [];
 
   const SUBJECT_MAP = {};
@@ -1798,4 +1799,5 @@
   applyTheme();
   if (curSubj().id === 'xi') openXiTraining(undefined, { persist: false });
   else render(true);
+  window.finishReviewBoot?.();
 })();

@@ -13,6 +13,49 @@
   <link rel="stylesheet" href="xi-mengti.css?v=17" />
 </head>
 <body>
+  <div id="bootStatus" role="status" style="position:fixed;top:24%;left:50%;transform:translateX(-50%);width:min(86vw,380px);padding:20px;box-sizing:border-box;background:white;color:#164e51;border-radius:16px;box-shadow:0 8px 32px #164e5126;z-index:9999;text-align:center">
+    <strong id="bootMessage">正在加载复习题库…</strong>
+    <div id="bootRecovery" hidden>
+      <p>请检查网络后重试，无需清除学习记录。</p>
+      <button type="button" onclick="location.reload()" style="padding:12px 22px;background:#0d7874;color:white;border:0;border-radius:10px">重新加载</button>
+    </div>
+    <noscript>请启用 JavaScript 后刷新。</noscript>
+  </div>
+  <script>
+    (function () {
+      var panel = document.getElementById('bootStatus');
+      var failed = false;
+      function show(message) {
+        document.getElementById('bootMessage').textContent = message;
+        document.getElementById('bootRecovery').hidden = false;
+      }
+      var timer = setTimeout(function () {
+        if (!failed) show('加载时间较长，可以继续等待');
+      }, 8000);
+      function onError(event) {
+        var target = event.target;
+        if (target !== window && target.tagName !== 'SCRIPT') return;
+        if (failed) return;
+        failed = true;
+        show(target === window ? '复习站启动失败' : '未能加载 ' + target.src.split('/').pop().split('?')[0]);
+      }
+      window.addEventListener('error', onError, true);
+      window.finishReviewBoot = function () {
+        clearTimeout(timer);
+        window.removeEventListener('error', onError, true);
+        if (!window.XI_MENGTI_DATA || !window.XiMengti || !window.XI144_TIPS || !window.createPharmaSprint) {
+          panel.style.top = 'auto';
+          panel.style.bottom = '12px';
+          show('部分专项资源未加载，其他题库可继续使用');
+          var close = document.createElement('button');
+          close.textContent = '稍后再试';
+          close.style.marginLeft = '12px';
+          close.onclick = function () { panel.remove(); };
+          panel.appendChild(close);
+        } else panel.remove();
+      };
+    })();
+  </script>
   <div class="app-shell">
     <!-- 毛玻璃顶栏 -->
     <header class="topbar">
@@ -189,18 +232,20 @@
   <!-- Toast 提示 -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="data.js?v=21"></script>
-  <script src="xi-mengti-data.js?v=13"></script>
-  <script src="xi-mengti.js?v=13"></script>
-  <script src="xi144-tips.js?v=16"></script>
-  <script src="pharma-sprint.js?v=20"></script>
-  <script src="app.js?v=21"></script>
+  <script defer src="data.js?v=21"></script>
+  <script defer src="xi-mengti-data.js?v=13"></script>
+  <script defer src="xi-mengti.js?v=13"></script>
+  <script defer src="xi144-tips.js?v=16"></script>
+  <script defer src="pharma-sprint.js?v=20"></script>
+  <script defer src="app.js?v=22"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      if (navigator.serviceWorker.controller) {
-        navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
-      }
-      navigator.serviceWorker.register('./sw.js?v=21').then((reg) => reg.update()).catch(() => {});
+      // A running page may hold an unsubmitted exam. Only retry a failed boot.
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        const recovery = document.getElementById('bootRecovery');
+        if (recovery && !recovery.hidden && !document.querySelector('#mainContent > *')) location.reload();
+      }, { once: true });
+      navigator.serviceWorker.register('./sw.js?v=22').then((reg) => reg.update()).catch(() => {});
     }
   </script>
 </body>
