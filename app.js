@@ -729,7 +729,7 @@
                 </div>
                 <div>
                   <div class="ch-card-title">${esc(ch.title)}</div>
-                  <p class="ch-card-sub">${esc(ch.subtitle || '')}</p>
+                  <p class="ch-card-sub">${ch.sharedCount ? `${cst.total - ch.sharedCount} 单选 · ${ch.groupCount} 组共用选项（${ch.sharedCount} 小题）<br>` : ""}${esc(ch.subtitle || '')}</p>
                 </div>
                 <div class="progress-bar"><div class="progress-fill" style="width:${cpct}%"></div></div>
                 <div class="ch-card-foot">
@@ -763,6 +763,7 @@
   }
 
   function typeLabel(t) {
+    if (t === 'B1') return { text: '共用选项', cls: 'badge-a1' };
     if (t === 'A2') return { text: 'A2 病例', cls: 'badge-a2' };
     if (t === 'MULTI') return { text: '多选题', cls: 'badge-multi' };
     if (t === 'JUDGE') return { text: '判断题', cls: 'badge-a2' };
@@ -1003,7 +1004,7 @@
             <div class="q-meta">
               <div class="q-badges">
                 <span class="badge ${tl.cls}">${tl.text}</span>
-                ${isXiTraining || isSprint ? '' : `<span class="badge badge-tag">${esc(q.tag || '核心考点')}</span>`}
+                ${isXiTraining || isSprint ? '' : `<span class="badge badge-tag">${q.group ? `第${q.group}组 · ${q.sub}/${q.groupSize} · ${esc(q.tag)}` : esc(q.tag || '核心考点')}</span>`}
                 ${!isChapter && !isSprint ? `<span class="badge badge-tag">第${q._chapterNum}章</span>` : ''}
                 ${q.corrected && !isSprint ? `<span class="badge badge-fix">已医学勘误</span>` : ''}
                 ${isSprint ? `<span class="badge badge-tag">${sprint.retry === q.id ? '重练' : isJudge ? '原题改编' : '精选单选'}</span>` : ''}

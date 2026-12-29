@@ -189,18 +189,18 @@
   <!-- Toast 提示 -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="data.js?v=18"></script>
+  <script src="data.js?v=21"></script>
   <script src="xi-mengti-data.js?v=13"></script>
   <script src="xi-mengti.js?v=13"></script>
   <script src="xi144-tips.js?v=16"></script>
   <script src="pharma-sprint.js?v=20"></script>
-  <script src="app.js?v=20"></script>
+  <script src="app.js?v=21"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       if (navigator.serviceWorker.controller) {
         navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
       }
-      navigator.serviceWorker.register('./sw.js?v=20').then((reg) => reg.update()).catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=21').then((reg) => reg.update()).catch(() => {});
     }
   </script>
 </body>
